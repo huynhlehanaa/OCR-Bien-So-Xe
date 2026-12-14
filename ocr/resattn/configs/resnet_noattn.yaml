@@ -3,8 +3,8 @@
 extends: resattn_cbam.yaml
 
 experiment:
-  name: resnet_noattn_bilstm_scratch
-  description: "Ablation: ResNet (skip connection) + BiLSTM 2 tầng + CTC, không attention"
+  name: resnet_noattn_stn_bilstm_scratch
+  description: "Ablation: STN + ResNet (skip connection) + BiLSTM 2 tầng + CTC, không attention"
 
 model:
   attention: none

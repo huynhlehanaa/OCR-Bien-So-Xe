@@ -1,4 +1,4 @@
-# Mô hình 2: ResNet + CBAM + BiLSTM + CTC (OCR biển số)
+# Mô hình 2: STN + ResNet + CBAM + BiLSTM + CTC (OCR biển số)
 
 Mô hình OCR **viết từ đầu bằng PyTorch thuần** (`pretrained = False`), huấn luyện trên `lp_ocr_dataset_vi_clean/`.
 
@@ -14,22 +14,24 @@ Mô hình OCR **viết từ đầu bằng PyTorch thuần** (`pretrained = False
 ```text
 ocr/resattn/
 ├── configs/
-│   ├── resattn_cbam.yaml    # config đầy đủ: dữ liệu, đầu vào, tăng cường, kiến trúc, huấn luyện, HPO, đánh giá
-│   └── resnet_noattn.yaml   # ablation: `extends: resattn_cbam.yaml`, chỉ đổi model.attention = none
+│   ├── resattn_cbam.yaml        # config đầy đủ: dữ liệu, đầu vào, tăng cường, kiến trúc, huấn luyện, HPO, đánh giá
+│   ├── resattn_cbam_nostn.yaml  # ablation: `extends: resattn_cbam.yaml`, bỏ STN (model.stn = none)
+│   └── resnet_noattn.yaml       # ablation: `extends: resattn_cbam.yaml`, bỏ CBAM (model.attention = none)
 ├── annotations/             # nhãn bổ sung KHÔNG có trong dataset
 │   ├── test_lines.csv       # số dòng (1/2) gán tay cho 1.302 ảnh test → 2-Line EM
 │   └── val_sub_lines.csv    # số dòng (1/2) gán tay cho 746 ảnh val_sub → phân tích lỗi khi phát triển
 ├── src/
 │   ├── utils.py             # tìm dataset, đọc config, đọc & kiểm tra split của nhóm, seed
 │   ├── charset.py           # 36 ký tự + CTC blank, giải mã greedy
-│   ├── preprocess.py        # resize 64×128 + tăng cường dữ liệu (OpenCV/NumPy)
-│   ├── dataset.py           # Dataset PyTorch (nạp ảnh vào RAM) + collate cho CTC
+│   ├── preprocess.py        # resize 64×128 + tăng cường: nhóm hình học (p_geom) & chất lượng ảnh (p_photo)
+│   ├── dataset.py           # Dataset PyTorch (nạp ảnh vào RAM), trọng số lấy mẫu chữ cái hiếm, collate CTC
 │   ├── metrics.py           # 6 KPI của nhóm + đo số tham số & độ trễ + căn chỉnh lỗi (edit_ops)
 │   ├── train.py             # train_one(): vòng huấn luyện · evaluate_checkpoint(): chấm 1 checkpoint
 │   ├── hpo.py               # dò siêu tham số bằng Optuna
 │   └── models/
 │       ├── __init__.py      # giao diện build() + unfold_rows()
-│       └── resattn.py       # ResNet + SE/CBAM + BiLSTM/BiGRU/Transformer
+│       ├── stn.py           # khối nắn ảnh: dự đoán 4 góc biển → nắn phối cảnh (homography)
+│       └── resattn.py       # [STN] → ResNet + SE/CBAM → BiLSTM/BiGRU/Transformer → CTC
 └── results/<EXP>__<mã config>/   # chạy trên máy: hpo/, seed_*/ (best.pt, results.csv, summary.json), bảng tổng hợp
 ```
 
@@ -41,6 +43,14 @@ train gốc (4.966) ── StratifiedGroupKFold ──► train_sub.txt (4.220) 
 val gốc (1.302)   ──────────────────────────► test.txt      (1.302) : ĐÓNG BĂNG, chỉ chấm 1 lần cuối
 ```
 Mỗi lần huấn luyện đều chạy `verify_split()`: train_sub ∪ val_sub = train, test = val, không biển số nào nằm ở hai tập, mọi ảnh tồn tại. SHA-256 của 3 file split được ghi vào `summary.json` để biết kết quả chạy trên phiên bản split nào.
+
+## Kiến trúc
+```
+ảnh 3×64×128 ─► STN: mạng nhỏ dự đoán 4 góc biển → nắn phối cảnh về 3×64×128   (0,51M tham số)
+             ─► ResNet + CBAM: 64×128 → 256 × 2 hàng × 32                      (backbone)
+             ─► nối hàng trên + hàng dưới → chuỗi T = 64 ─► BiLSTM 2 tầng ─► CTC (37 lớp)
+```
+Tổng 8,44M tham số. STN khởi tạo bằng phép đồng nhất (giữ nguyên ảnh) và học cùng mô hình với lr × 0,1, không cần nhãn góc.
 
 ## Đọc biển 2 dòng không cắt ảnh
 ```python
@@ -55,7 +65,7 @@ Backbone giảm chiều cao 64 → **2 hàng** và chiều ngang 128 → 32, r�
 | B · Huấn luyện cuối | bộ siêu tham số tốt nhất × **3 seed × 100 epoch** | train_sub, chọn best.pt trên val_sub |
 | C · Chấm test | **1 lần duy nhất**, sau khi chốt mô hình | test |
 
-Không gian tìm kiếm (`hpo.space`): `lr`, `weight_decay`, `batch_size`, `warmup_epochs`, `ema_decay`, `augment.strength`, `augment.p_apply`, `model.dropout`. HPO lưu tiến độ vào `hpo/study.db`, bị ngắt thì chạy lại sẽ tiếp tục. Thư mục kết quả có dạng `<EXP>__<mã config>`: đổi config thì tự sang thư mục mới.
+Không gian tìm kiếm (`hpo.space`): `lr`, `weight_decay`, `batch_size`, `warmup_epochs`, `rare_char_power`, `augment.p_geom`, `augment.p_photo`, `augment.strength`, `model.dropout`. HPO lưu tiến độ vào `hpo/study.db`, bị ngắt thì chạy lại sẽ tiếp tục. Thư mục kết quả có dạng `<EXP>__<mã config>`: đổi config thì tự sang thư mục mới.
 
 ## 6 KPI (theo thống nhất của nhóm; chấm trên test, mean ± std qua 3 seed)
 **Strict EM (%) · No-Space EM (%) · CER (%) · 1-NED (%) · 2-Line EM (%) · Params (M) / Latency (ms)**
@@ -113,3 +123,10 @@ Khi chạy trên máy Windows: nếu DataLoader báo `libiomp5md.dll already ini
 
 ### Tách khỏi khung chung
 Nhóm thống nhất mỗi người tự xây mô hình, chỉ dùng chung split và 6 KPI. Bỏ control setup chung (`ocr/04_ocr_control_setup`, `base.yaml`, khung Mô hình 1); thư mục `ocr/recognizer/` đổi thành `ocr/resattn/`, notebook `06`/`07` thành `04_resattn_scratch`/`05_resattn_error_analysis`. Config gộp vào `configs/resattn_cbam.yaml` (mã config đổi, kết quả lần 3 sẽ ở thư mục mới).
+
+### Lần 3: sửa theo phân tích lỗi lần 2
+- **STN nắn ảnh** (`model.stn: homography`): mạng định vị dự đoán độ dịch 4 góc (chặn bởi `0,5·tanh`), giải homography 8 ẩn, lấy mẫu lại ảnh trước backbone. Lớp cuối khởi tạo 0 → ban đầu giữ nguyên ảnh; lr × 0,1. Thêm 0,51M tham số.
+- **Tăng cường tách 2 nhóm**: hình học (`p_geom`: box lệch, xoay ±20°, phối cảnh 10%, khung nới rộng để không cắt ký tự) và chất lượng ảnh (`p_photo`, `strength`). Bản cũ chỉ xoay ≤ ~5° trên ~23% ảnh.
+- **Lấy mẫu lại chữ cái hiếm** (`training.rare_char_power`): ảnh có chữ hiếm (U, X, Y, Z, R…) được lấy nhiều hơn; power = 1 nâng tỉ lệ các ảnh này từ 3,3% lên 13,4% mỗi epoch.
+- HPO: batch {16, 32, 64}, warmup {3, 5, 8} (lần 2 tốt nhất ở biên 32 / 5); cố định `ema_decay = 0.999`; thêm `p_geom`, `p_photo`, `rare_char_power`.
+- Ablation: `resattn_cbam_nostn.yaml` (bỏ STN) để đo riêng đóng góp của STN.

@@ -9,10 +9,10 @@ from pathlib import Path
 
 import torch
 import torch.nn as nn
-from torch.utils.data import DataLoader
+from torch.utils.data import DataLoader, WeightedRandomSampler
 
 from .charset import Charset
-from .dataset import PlateOCRDataset, ctc_collate, worker_init_fn
+from .dataset import PlateOCRDataset, ctc_collate, rare_char_weights, worker_init_fn
 from .metrics import benchmark_latency, count_params, evaluate
 from .models import build_model
 from .utils import save_json, seed_everything, split_sha256, verify_split
@@ -49,8 +49,14 @@ def build_loaders(cfg, ds_dir, charset, workers=None):
     train_ds = PlateOCRDataset(ds_dir, "train_sub", cfg, charset, train=True)
     val_ds = PlateOCRDataset(ds_dir, "val_sub", cfg, charset, train=False)
     kw = _loader_kw(nw)
-    train_dl = DataLoader(train_ds, batch_size=tr["batch_size"], shuffle=True, drop_last=True,
-                          worker_init_fn=worker_init_fn, **kw)
+    power = float(tr.get("rare_char_power", 0.0))
+    if power > 0:   # lấy mẫu có hoàn lại theo trọng số chữ cái hiếm; số mẫu / epoch giữ bằng kích thước train_sub
+        w = rare_char_weights(train_ds.labels, power)
+        order = dict(sampler=WeightedRandomSampler(torch.as_tensor(w), num_samples=len(w), replacement=True))
+    else:
+        order = dict(shuffle=True)
+    train_dl = DataLoader(train_ds, batch_size=tr["batch_size"], drop_last=True,
+                          worker_init_fn=worker_init_fn, **order, **kw)
     val_dl = DataLoader(val_ds, batch_size=256, shuffle=False, **kw)
     return train_dl, val_dl
 
@@ -91,7 +97,8 @@ def train_one(cfg, seed, ds_dir, out_dir, device=None, epochs=None, workers=None
     # (Bản đầu dùng tau = 2.000 bước cố định → decay thực chỉ ~0,8–0,96, ema_decay gần như không có tác dụng.)
     ema = (ModelEMA(model, tr["ema_decay"], tau=max(50.0, tr.get("ema_warmup_ratio", 0.05) * total))
            if tr.get("ema", True) else None)
-    opt = torch.optim.AdamW(model.parameters(), lr=tr["lr"], weight_decay=tr["weight_decay"])
+    groups = model.param_groups() if hasattr(model, "param_groups") else [{"params": list(model.parameters())}]
+    opt = torch.optim.AdamW(groups, lr=tr["lr"], weight_decay=tr["weight_decay"])
     use_amp = tr.get("amp", True) and device.type == "cuda"
     scaler = torch.amp.GradScaler("cuda", enabled=use_amp)
     ctc = nn.CTCLoss(blank=charset.blank, zero_infinity=True)
@@ -113,7 +120,7 @@ def train_one(cfg, seed, ds_dir, out_dir, device=None, epochs=None, workers=None
         for x, tgt, tlen, _ in train_dl:
             lr = _lr_at(step, total, warmup, tr["lr"], tr["lr_min_ratio"])
             for g in opt.param_groups:
-                g["lr"] = lr
+                g["lr"] = lr * g.get("lr_scale", 1.0)
             x, tgt, tlen = x.to(device, non_blocking=True), tgt.to(device), tlen.to(device)
             with torch.autocast(device_type=device.type, enabled=use_amp):
                 logits = model(x)

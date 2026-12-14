@@ -1,5 +1,7 @@
 """MÔ HÌNH 2 (CẢI TIẾN) — Custom ResNet-Attention + BiLSTM/BiGRU/Transformer + CTC (PyTorch thuần, không pretrained).
 
+Khối nắn ảnh (tuỳ chọn, `stn: homography`): dự đoán 4 góc biển → nắn phối cảnh về C×64×128 (xem stn.py).
+
 Backbone (đầu vào C×64×128, ảnh nguyên - không cắt biển 2 dòng):
     stem    Conv3×3(C→32) BN ReLU                                   → 32 × 64 × 128
     stage1  1 block (32→64,   stride 2×2)                           → 64 × 32 × 64
@@ -12,12 +14,13 @@ Mỗi block: Conv3×3 BN ReLU Conv3×3 BN → [Attention SE | CBAM] → (+ skip 
 Đầu chuỗi: BiLSTM 2 tầng (mặc định) | BiGRU | Transformer-Encoder.
 
 Các công tắc trong config dùng cho thí nghiệm tách thành phần (ablation):
-    residual: true/false   attention: none/se/cbam   sequence: bilstm/bigru/transformer
+    stn: none/homography   residual: true/false   attention: none/se/cbam   sequence: bilstm/bigru/transformer
 """
 import torch
 import torch.nn as nn
 
 from . import unfold_rows
+from .stn import CornerSTN
 
 
 # ---------------------------------------------------------------- attention
@@ -124,6 +127,12 @@ class SeqHead(nn.Module):
 class ResAttnOCR(nn.Module):
     def __init__(self, cfg, num_classes, input_cfg):
         super().__init__()
+        stn = cfg.get("stn", "none")
+        if stn not in ("none", "homography"):
+            raise ValueError(f"stn '{stn}' không hợp lệ (none | homography)")
+        self.stn = (CornerSTN(input_cfg["channels"], (input_cfg["height"], input_cfg["width"]), cfg.get("stn_max_shift", 0.5))
+                    if stn == "homography" else None)
+        self.stn_lr_scale = float(cfg.get("stn_lr_scale", 1.0))
         self.backbone = Backbone(input_cfg["channels"], input_cfg["height"], input_cfg.get("rows", 2),
                                  tuple(cfg.get("widths", (64, 128, 256, 256))),
                                  tuple(cfg.get("depths", (1, 2, 2, 2))), cfg.get("residual", True),
@@ -149,7 +158,17 @@ class ResAttnOCR(nn.Module):
                     nn.init.zeros_(m.bn2.weight)
 
     def forward(self, x):
+        if self.stn is not None:
+            x = self.stn(x)                                      # nắn ảnh trước khi đọc
         return self.fc(self.seq(self.drop(self.backbone(x))))   # T×B×K
+
+    def param_groups(self):
+        """Nhóm tham số cho optimizer: khối nắn ảnh học với lr × stn_lr_scale (train.py đọc khoá lr_scale)."""
+        if self.stn is None:
+            return [{"params": list(self.parameters()), "lr_scale": 1.0}]
+        stn_ids = {id(p) for p in self.stn.parameters()}
+        return [{"params": [p for p in self.parameters() if id(p) not in stn_ids], "lr_scale": 1.0},
+                {"params": list(self.stn.parameters()), "lr_scale": self.stn_lr_scale}]
 
 
 def build(model_cfg, num_classes, input_cfg):

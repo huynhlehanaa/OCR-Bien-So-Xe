@@ -1,11 +1,11 @@
 # ==============================================================================
-# MÔ HÌNH 2 — ResNet + CBAM + BiLSTM + CTC, PyTorch thuần, train từ đầu (pretrained = False)
+# MÔ HÌNH 2 — STN + ResNet + CBAM + BiLSTM + CTC, PyTorch thuần, train từ đầu (pretrained = False)
 # Đọc biển 1 và 2 dòng KHÔNG cắt ảnh: backbone gộp chiều cao còn 2 hàng, nối hàng trên + hàng dưới thành chuỗi CTC.
 # Thống nhất với nhóm: split (lp_ocr_dataset_vi_clean/labels) và 6 KPI đánh giá. Phần còn lại là thiết kế riêng.
 # ==============================================================================
 experiment:
-  name: resattn_cbam_bilstm_scratch
-  description: "ResNet (skip connection) + CBAM attention + BiLSTM 2 tầng + CTC, PyTorch thuần, pretrained=False"
+  name: resattn_cbam_stn_bilstm_scratch
+  description: "STN nắn ảnh + ResNet (skip connection) + CBAM attention + BiLSTM 2 tầng + CTC, PyTorch thuần, pretrained=False"
 
 model:
   name: resattn
@@ -19,6 +19,11 @@ model:
   depths: [1, 2, 2, 2]
   stem: 32
   dropout: 0.1
+  # Khối nắn ảnh (lần 3): mạng nhỏ dự đoán 4 góc biển rồi nắn phối cảnh về khung chữ nhật TRƯỚC khi đọc.
+  # Khởi tạo = đồng nhất (4 góc = 4 góc ảnh), nên lúc đầu không làm hỏng ảnh. Lý do: biển nghiêng đọc đúng 37%.
+  stn: homography            # none | homography
+  stn_max_shift: 0.5         # mỗi góc dịch tối đa 0,5 (toạ độ chuẩn hoá [-1, 1] → 25% cạnh)
+  stn_lr_scale: 0.1          # lr của khối nắn = 0,1 × lr chung (thường dùng để STN học ổn định)
 
 # 1. Dữ liệu & cách chia — THEO NHÓM, nằm sẵn trong dataset (lp_ocr_dataset_vi_clean/labels/)
 #    train gốc (4,966) ──StratifiedGroupKFold──► train_sub.txt (4,220) : huấn luyện
@@ -42,13 +47,18 @@ input:
   normalize_std: 0.5
 
 # 3. Tăng cường dữ liệu (chỉ khi train) — mô phỏng ảnh do YOLO cắt ra lúc chạy thật
+#    Lần 3: tách 2 nhóm, mỗi nhóm một xác suất riêng (dò bởi HPO). Bản cũ chỉ xoay ≤ ~5° trên ~23% ảnh,
+#    trong khi biển nghiêng thật tới 15–30° → nhóm hình học tăng lên ±20° và có xác suất riêng.
 augment:
   enabled: true
-  strength: 1.0                     # hệ số nhân độ lớn mọi phép biến đổi (dò bởi HPO)
-  p_apply: 0.9                      # xác suất áp dụng chuỗi tăng cường cho 1 ảnh
-  bbox_jitter: 0.12                 # mỗi cạnh nới/co ngẫu nhiên ±12% (34% box YOLO lệch vị trí IoU 0.5–0.85)
-  rotate_deg: 7.0                   # biển nghiêng (YOLO trả bbox thẳng trục, không nắn)
-  perspective: 0.05                 # lệch góc 4 điểm tối đa 5% kích thước
+  # A. Hình học: box lệch, xoay, phối cảnh (khung được nới rộng, không cắt mất ký tự)
+  p_geom: 0.5                       # xác suất áp dụng nhóm hình học (dò bởi HPO)
+  bbox_jitter: 0.12                 # mỗi cạnh nới tới 12% / co tới 6% (34% box YOLO lệch vị trí IoU 0.5–0.85)
+  rotate_deg: 20.0                  # xoay ngẫu nhiên ±20°
+  perspective: 0.10                 # lệch mỗi góc tối đa 10% kích thước
+  # B. Chất lượng ảnh: thu nhỏ, mờ, sáng/tối, nhiễu
+  p_photo: 0.3                      # xác suất áp dụng nhóm chất lượng ảnh (dò bởi HPO)
+  strength: 1.0                     # nhân độ lớn và xác suất từng phép trong nhóm B (dò bởi HPO)
   p_downscale: 0.3                  # thu nhỏ rồi phóng lại (ảnh xa/mờ)
   downscale_range: [0.45, 0.9]
   p_blur: 0.2
@@ -73,6 +83,8 @@ training:
   ema: true
   ema_decay: 0.999
   ema_warmup_ratio: 0.05            # khởi động EMA = 5% tổng số bước (decay đạt giá trị cấu hình ở ~nửa quá trình)
+  rare_char_power: 0.0              # lấy mẫu lại ảnh có chữ cái hiếm: trọng số = min(10, trung vị tần suất chữ / tần suất chữ hiếm nhất)^power
+                                    # (0 = lấy đều như cũ; U, X, Y, Z, R chỉ 15–39 lần trong train_sub)
   workers: 4
   select_metric: strict_em          # chọn best.pt theo Strict EM trên val_sub (hoà → CER thấp hơn)
 
@@ -83,6 +95,9 @@ training:
 #        → mở rộng khoảng xuống 0 (0 = không tăng cường)
 #      - CTC đứng yên ~18–20 epoch đầu, pruner bắt đầu cắt đúng epoch 20 → 14/30 lần thử < 3% → dời sang epoch 35
 #      - EMA khởi động 2.000 bước cố định khiến ema_decay gần như vô tác dụng → sửa thành 5% tổng số bước
+#    Lần 3 (sau lần 2: batch 32 và warmup 5 tốt nhất, cùng nằm ở biên; ema_decay 0.999 luôn thắng):
+#      - batch {16, 32, 64}, warmup {3, 5, 8}; cố định ema_decay = 0.999
+#      - thêm p_geom, p_photo (thay p_apply), rare_char_power
 hpo:
   n_trials: 30
   epochs_per_trial: 50              # mỗi lần thử train ngắn hơn bản cuối (100 epoch)
@@ -96,11 +111,12 @@ hpo:
   space:
     training.lr:            {type: float, low: 0.0003, high: 0.003, log: true}
     training.weight_decay:  {type: float, low: 0.00001, high: 0.01, log: true}
-    training.batch_size:    {type: categorical, choices: [32, 64, 128]}
-    training.warmup_epochs: {type: categorical, choices: [1, 3, 5]}
-    training.ema_decay:     {type: categorical, choices: [0.995, 0.999, 0.9995]}
+    training.batch_size:    {type: categorical, choices: [16, 32, 64]}
+    training.warmup_epochs: {type: categorical, choices: [3, 5, 8]}
+    training.rare_char_power: {type: float, low: 0.0, high: 1.0}
+    augment.p_geom:         {type: float, low: 0.0, high: 0.9}
+    augment.p_photo:        {type: float, low: 0.0, high: 0.8}
     augment.strength:       {type: float, low: 0.0, high: 1.0}
-    augment.p_apply:        {type: float, low: 0.0, high: 0.8}
     model.dropout:          {type: float, low: 0.0, high: 0.3}
 
 # 6. Đánh giá — 6 KPI theo thống nhất của nhóm (src/metrics.py), chấm trên test 1 lần cuối

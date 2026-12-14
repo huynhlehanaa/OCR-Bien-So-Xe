@@ -1,4 +1,5 @@
 """Dataset PyTorch cho OCR biển số + collate cho CTC. Nạp toàn bộ ảnh vào RAM (~30 MB)."""
+from collections import Counter
 from pathlib import Path
 
 import cv2
@@ -44,6 +45,19 @@ class PlateOCRDataset(Dataset):
             x = cv2.cvtColor(x, cv2.COLOR_RGB2GRAY)[..., None]
         x = normalize(x, self.inp["normalize_mean"], self.inp["normalize_std"])
         return torch.from_numpy(x), torch.tensor(self.targets[i], dtype=torch.long), i
+
+
+def rare_char_weights(labels, power, cap=10.0):
+    """Trọng số lấy mẫu mỗi ảnh để mô hình gặp chữ cái hiếm nhiều hơn (lần 3).
+    w = min(cap, trung vị tần suất chữ cái / tần suất chữ cái hiếm nhất trong nhãn) ^ power; ảnh không có chữ hiếm → 1.
+    power = 0 → mọi ảnh như nhau (lấy đều)."""
+    freq = Counter(c for s in labels for c in s if c.isalpha())
+    ref = float(np.median(list(freq.values())))
+    w = []
+    for s in labels:
+        r = max([1.0] + [min(cap, ref / freq[c]) for c in s if c.isalpha()])
+        w.append(r ** power)
+    return np.asarray(w, dtype=np.float64)
 
 
 def ctc_collate(batch):
