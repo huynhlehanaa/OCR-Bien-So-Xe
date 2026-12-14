@@ -21,15 +21,16 @@ from .utils import SPLITS_DIR, save_json, seed_everything, split_sha256
 class ModelEMA:
     """Trung bình động trọng số (dùng để đánh giá & lưu best.pt)."""
 
-    def __init__(self, model, decay=0.999):
+    def __init__(self, model, decay=0.999, tau=2000):
         self.ema = copy.deepcopy(model).eval()
         self.decay = decay
+        self.tau = tau          # số bước khởi động: decay thực = decay × (1 − e^(−bước/tau))
         for p in self.ema.parameters():
             p.requires_grad_(False)
 
     @torch.no_grad()
     def update(self, model, step):
-        d = self.decay * (1 - math.exp(-step / 2000))  # khởi động: decay nhỏ lúc đầu
+        d = self.decay * (1 - math.exp(-step / self.tau))  # khởi động: decay nhỏ lúc đầu
         msd = model.state_dict()
         for k, v in self.ema.state_dict().items():
             if v.dtype.is_floating_point:
@@ -85,12 +86,15 @@ def train_one(cfg, seed, ds_dir, out_dir, device=None, epochs=None, workers=None
     train_dl, val_dl = build_loaders(cfg, ds_dir, charset, workers, splits_dir)
 
     model = build_model(cfg["model"], charset.num_classes, inp).to(device)
-    ema = ModelEMA(model, tr["ema_decay"]) if tr.get("ema", True) else None
+    steps_per_epoch, total = len(train_dl), epochs * len(train_dl)
+    # Khởi động EMA tỉ lệ theo tổng số bước (5%): với ~6.500 bước, decay đạt giá trị cấu hình sau ~15% quá trình.
+    # (Bản đầu dùng tau = 2.000 bước cố định → decay thực chỉ ~0,8–0,96, ema_decay gần như không có tác dụng.)
+    ema = (ModelEMA(model, tr["ema_decay"], tau=max(50.0, tr.get("ema_warmup_ratio", 0.05) * total))
+           if tr.get("ema", True) else None)
     opt = torch.optim.AdamW(model.parameters(), lr=tr["lr"], weight_decay=tr["weight_decay"])
     use_amp = tr.get("amp", True) and device.type == "cuda"
     scaler = torch.amp.GradScaler("cuda", enabled=use_amp)
     ctc = nn.CTCLoss(blank=charset.blank, zero_infinity=True)
-    steps_per_epoch, total = len(train_dl), epochs * len(train_dl)
     warmup = int(tr["warmup_epochs"] * steps_per_epoch)
     params_m = count_params(model)
     log(f"[{cfg['experiment']['name']} | seed {seed}] {params_m:.3f}M tham số | {len(train_dl.dataset)} train_sub / "

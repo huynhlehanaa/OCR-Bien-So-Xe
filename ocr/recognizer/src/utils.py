@@ -148,3 +148,11 @@ def seed_everything(seed, deterministic=False):
 def save_json(obj, path):
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     Path(path).write_text(json.dumps(obj, ensure_ascii=False, indent=2, default=float), encoding="utf-8")
+
+
+def config_fingerprint(cfg, n=8):
+    """Mã băm ngắn của mọi thiết lập ảnh hưởng tới kết quả (dữ liệu, tiền xử lý, tăng cường, huấn luyện, HPO, mô hình).
+    Dùng đặt tên thư mục kết quả: đổi config → thư mục mới, không bao giờ trộn/tiếp tục nhầm kết quả của config cũ."""
+    keep = {k: copy.deepcopy(cfg[k]) for k in ("data", "input", "augment", "training", "hpo", "model", "hpo_space") if k in cfg}
+    keep.get("training", {}).pop("workers", None)
+    return hashlib.sha256(json.dumps(keep, sort_keys=True, ensure_ascii=False, default=str).encode("utf-8")).hexdigest()[:n]

@@ -61,12 +61,18 @@ training:
   amp: true
   ema: true
   ema_decay: 0.999
+  ema_warmup_ratio: 0.05            # khởi động EMA = 5% tổng số bước (decay đạt giá trị cấu hình ở ~nửa quá trình)
   workers: 4
   select_metric: strict_em          # chọn best.pt theo Strict EM trên val_sub (hoà → CER thấp hơn)
 
 # 5. Dò siêu tham số (HPO) — CÙNG không gian & CÙNG ngân sách cho mọi mô hình (so sánh công bằng)
 #    Mỗi lần thử: huấn luyện trên train_sub, chấm val_sub (KHÔNG bao giờ dùng test).
 #    Mô hình có thể khai báo thêm `hpo_space:` riêng (vd model.dropout) trong YAML của nó.
+#    Lần 2 (sau lần dò đầu của Mô hình 2, val_sub Strict EM 62.6%):
+#      - 10 lần thử tốt nhất đều nằm sát CẬN DƯỚI của strength (0.5–1.5) và p_apply (0.5–0.95)
+#        → mở rộng khoảng xuống 0 (0 = không tăng cường)
+#      - CTC đứng yên ~18–20 epoch đầu, pruner bắt đầu cắt đúng epoch 20 → 14/30 lần thử < 3% → dời sang epoch 35
+#      - EMA khởi động 2.000 bước cố định khiến ema_decay gần như vô tác dụng → sửa thành 5% tổng số bước
 hpo:
   n_trials: 30                      # số lần thử cho MỖI mô hình
   epochs_per_trial: 50              # mỗi lần thử train ngắn hơn bản cuối (100 epoch)
@@ -75,7 +81,7 @@ hpo:
   n_startup_trials: 8
   pruner:                           # cắt sớm lần thử kém hơn trung vị các lần trước ở cùng epoch
     n_startup_trials: 6
-    n_warmup_epochs: 20             # CTC thường đứng yên ~500 bước đầu → không cắt quá sớm
+    n_warmup_epochs: 35             # CTC đứng yên ~18–20 epoch đầu (đo trên T4) → chỉ cắt sau khi đã thoát giai đoạn này
   objective: strict_em              # tối đa Strict EM tốt nhất trên val_sub (hoà → CER thấp hơn)
   space:
     training.lr:            {type: float, low: 0.0003, high: 0.003, log: true}
@@ -83,8 +89,8 @@ hpo:
     training.batch_size:    {type: categorical, choices: [32, 64, 128]}
     training.warmup_epochs: {type: categorical, choices: [1, 3, 5]}
     training.ema_decay:     {type: categorical, choices: [0.995, 0.999, 0.9995]}
-    augment.strength:       {type: float, low: 0.5, high: 1.5}
-    augment.p_apply:        {type: float, low: 0.5, high: 0.95}
+    augment.strength:       {type: float, low: 0.0, high: 1.0}
+    augment.p_apply:        {type: float, low: 0.0, high: 0.8}
 
 # 6. Đánh giá — bảng KPI chính (thống nhất toàn nhóm), chấm trên test 1 lần cuối
 evaluation:

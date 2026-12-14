@@ -22,7 +22,8 @@ def normalize(x, mean=0.5, std=0.5):
 class PlateAugment:
     """Chuỗi tăng cường mô phỏng ảnh biển do detector cắt ra lúc chạy thật:
     box lệch (nới/co từng cạnh), nghiêng, phối cảnh, mờ/xa, sáng tối, nhiễu. Không lật ngang/dọc.
-    `strength` (mặc định 1.0) nhân độ lớn mọi phép biến đổi - 1 siêu tham số duy nhất để dò mức tăng cường."""
+    `strength` (mặc định 1.0) nhân độ lớn VÀ xác suất mọi phép biến đổi - 1 siêu tham số duy nhất để dò mức tăng cường.
+    strength = 0 → ảnh giữ nguyên (không tăng cường)."""
 
     def __init__(self, cfg, rng=None):
         self.c = cfg
@@ -38,18 +39,18 @@ class PlateAugment:
         k = c.get("strength", 1.0)
         img = self._bbox_jitter(img, min(0.3, c["bbox_jitter"] * k))
         img = self._geometric(img, c["rotate_deg"] * k, c["perspective"] * k)
-        if r.random() < c["p_downscale"]:
+        if r.random() < min(1.0, c["p_downscale"] * k):
             f = r.uniform(*c["downscale_range"])
             h, w = img.shape[:2]
             small = cv2.resize(img, (max(4, int(w * f)), max(4, int(h * f))), interpolation=cv2.INTER_AREA)
             img = cv2.resize(small, (w, h), interpolation=cv2.INTER_LINEAR)
-        if r.random() < c["p_blur"]:
+        if r.random() < min(1.0, c["p_blur"] * k):
             img = cv2.GaussianBlur(img, (3, 3), r.uniform(0.3, 1.2))
         ct, br = min(0.9, c["contrast"] * k), min(0.9, c["brightness"] * k)
         a = 1.0 + r.uniform(-ct, ct)
         b = 255.0 * r.uniform(-br, br) * 0.5
         img = np.clip(img.astype(np.float32) * a + b + (128 * (1 - a)), 0, 255)
-        if r.random() < c["p_noise"]:
+        if r.random() < min(1.0, c["p_noise"] * k):
             img = img + r.normal(0, r.uniform(1, max(1.0, c["noise_std"] * k)), img.shape)
         return np.clip(img, 0, 255).astype(np.uint8)
 
