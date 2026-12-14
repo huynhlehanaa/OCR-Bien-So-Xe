@@ -15,7 +15,7 @@ from .charset import Charset
 from .dataset import PlateOCRDataset, ctc_collate, worker_init_fn
 from .metrics import benchmark_latency, count_params, evaluate
 from .models import build_model
-from .utils import SPLITS_DIR, save_json, seed_everything, split_sha256, verify_split
+from .utils import save_json, seed_everything, split_sha256, verify_split
 
 
 class ModelEMA:
@@ -43,11 +43,11 @@ def _loader_kw(nw):
     return dict(num_workers=nw, collate_fn=ctc_collate, pin_memory=torch.cuda.is_available(), persistent_workers=nw > 0)
 
 
-def build_loaders(cfg, ds_dir, charset, workers=None, splits_dir=SPLITS_DIR):
+def build_loaders(cfg, ds_dir, charset, workers=None):
     tr = cfg["training"]
     nw = tr["workers"] if workers is None else workers
-    train_ds = PlateOCRDataset(ds_dir, "train_sub", cfg, charset, train=True, splits_dir=splits_dir)
-    val_ds = PlateOCRDataset(ds_dir, "val_sub", cfg, charset, train=False, splits_dir=splits_dir)
+    train_ds = PlateOCRDataset(ds_dir, "train_sub", cfg, charset, train=True)
+    val_ds = PlateOCRDataset(ds_dir, "val_sub", cfg, charset, train=False)
     kw = _loader_kw(nw)
     train_dl = DataLoader(train_ds, batch_size=tr["batch_size"], shuffle=True, drop_last=True,
                           worker_init_fn=worker_init_fn, **kw)
@@ -69,7 +69,7 @@ def _better(a, b, key):
     return (a[key], -a["cer"]) > (b[key], -b["cer"])
 
 
-def train_one(cfg, seed, ds_dir, out_dir, device=None, epochs=None, workers=None, log=print, splits_dir=SPLITS_DIR,
+def train_one(cfg, seed, ds_dir, out_dir, device=None, epochs=None, workers=None, log=print,
               epoch_callback=None, save_checkpoints=True, log_every=5):
     """Huấn luyện 1 mô hình với 1 seed. Ghi vào out_dir: results.csv, summary.json (+ best.pt, last.pt nếu save_checkpoints).
     epoch_callback(epoch, kpi_val_sub, best) được gọi sau mỗi epoch - HPO dùng để báo điểm & cắt sớm (raise để dừng)."""
@@ -84,7 +84,7 @@ def train_one(cfg, seed, ds_dir, out_dir, device=None, epochs=None, workers=None
     tr, inp = cfg["training"], cfg["input"]
     epochs = epochs or tr["epochs"]
     charset = Charset(cfg["data"]["charset"])
-    train_dl, val_dl = build_loaders(cfg, ds_dir, charset, workers, splits_dir)
+    train_dl, val_dl = build_loaders(cfg, ds_dir, charset, workers)
 
     model = build_model(cfg["model"], charset.num_classes, inp).to(device)
     steps_per_epoch, total = len(train_dl), epochs * len(train_dl)
@@ -167,12 +167,12 @@ def load_checkpoint(path, device=None):
     return model.eval(), cfg, charset, state
 
 
-def evaluate_checkpoint(path, ds_dir, split="test", device=None, workers=2, with_latency=True, splits_dir=SPLITS_DIR):
+def evaluate_checkpoint(path, ds_dir, split="test", device=None, workers=2, with_latency=True):
     """Chấm 1 checkpoint trên 1 split → (kpi gồm params_m & latency_ms, bảng dự đoán từng ảnh).
     split='test' là tập đóng băng: chỉ chạy 1 lần cuối, KHÔNG dùng để chọn mô hình hay siêu tham số."""
     device = device or torch.device("cuda" if torch.cuda.is_available() else "cpu")
     model, cfg, charset, state = load_checkpoint(path, device)
-    ds = PlateOCRDataset(ds_dir, split, cfg, charset, train=False, splits_dir=splits_dir)
+    ds = PlateOCRDataset(ds_dir, split, cfg, charset, train=False)
     dl = DataLoader(ds, batch_size=256, shuffle=False, **_loader_kw(workers))
     kpi, rows = evaluate(model, dl, charset, device, amp=cfg["training"].get("amp", True))
     kpi["params_m"] = count_params(model)

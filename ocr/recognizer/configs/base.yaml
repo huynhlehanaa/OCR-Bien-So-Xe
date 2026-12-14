@@ -12,7 +12,7 @@
 #                         phân tầng = type)
 #    val gốc (1,302)  ─────────────────────────► test.txt      (1,302) : ĐÓNG BĂNG, chỉ chấm 1 lần cuối cho mọi mô hình
 #    0 biển số chung giữa 3 tập (kiểm tra bởi verify_split ở ocr/04 và mỗi lần train)
-#    Số dòng (1/2) gán tay cho 1,302 ảnh test (→ 2-Line EM): ocr/recognizer/splits/test_lines.csv
+#    Số dòng (1/2) gán tay cho 1,302 ảnh test (→ 2-Line EM): ocr/recognizer/annotations/test_lines.csv
 data:
   split_sha256: 779e6d7318d0b6c0cc14232143b2dde4f12fe253b0176d6dac5e9615ecf472b5   # băm train_sub/val_sub/test — mọi notebook train kiểm tra lại
   charset: " 0123456789ABCDEFGHIJKLMNPQRSTUVXYZĐ"   # 36 ký tự (có khoảng trắng); lớp 0 = CTC blank

@@ -14,7 +14,7 @@ import json
 from pathlib import Path
 
 from .train import train_one
-from .utils import SPLITS_DIR, save_json
+from .utils import save_json
 
 
 def get_space(cfg):
@@ -66,7 +66,7 @@ def _make_study(cfg, out_dir):
 
 
 def run_hpo(cfg, ds_dir, out_dir, device=None, n_trials=None, epochs=None, workers=None, log=print,
-            splits_dir=SPLITS_DIR, timeout=None):
+            timeout=None):
     """Chạy (hoặc chạy tiếp) HPO. Kết quả trong out_dir: study.db, trials.csv, best_params.json, trial_XXX/results.csv."""
     import optuna
     optuna.logging.set_verbosity(optuna.logging.WARNING)
@@ -91,7 +91,7 @@ def run_hpo(cfg, ds_dir, out_dir, device=None, n_trials=None, epochs=None, worke
                 raise optuna.TrialPruned()
 
         s = train_one(tcfg, hp["seed"], ds_dir, out_dir / f"trial_{trial.number:03d}", device,
-                      epochs=epochs or hp["epochs_per_trial"], workers=workers, log=log, splits_dir=splits_dir,
+                      epochs=epochs or hp["epochs_per_trial"], workers=workers, log=log,
                       epoch_callback=report, save_checkpoints=False, log_every=0)
         for k in ("strict_em", "nospace_em", "cer", "one_minus_ned"):
             trial.set_user_attr(k, float(s["best"][k]))

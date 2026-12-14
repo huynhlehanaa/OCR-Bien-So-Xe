@@ -46,8 +46,8 @@ def resolve_dataset_dir(override=None, name=DATASET_NAME):
 SPLITS = ("train_sub", "val_sub", "test")
 # Cách chia do nhóm chốt, nằm sẵn trong dataset: labels/train_sub.txt, val_sub.txt, test.txt
 # (StratifiedGroupKFold theo biển số, phân tầng theo type - xem lp_ocr_dataset_vi_clean/README.md).
-# ocr/recognizer/splits chỉ còn test_lines.csv (số dòng gán tay cho tập test, dùng tính 2-Line EM).
-SPLITS_DIR = Path(__file__).resolve().parents[1] / "splits"
+# Nhãn bổ sung không có trong dataset: số dòng (1/2) gán tay cho tập test, dùng tính 2-Line EM.
+LINES_FILE = Path(__file__).resolve().parents[1] / "annotations" / "test_lines.csv"
 
 
 def _split_files(ds_dir):
@@ -109,9 +109,9 @@ def verify_split(ds_dir):
     return checks
 
 
-def load_line_labels(splits_dir=SPLITS_DIR):
+def load_line_labels(path=LINES_FILE):
     """Số dòng gán tay (chỉ dùng để tính 2-Line EM): {đường_dẫn: 1 | 2}. Rỗng nếu chưa có file."""
-    f = Path(splits_dir) / "test_lines.csv"
+    f = Path(path)
     if not f.exists():
         return {}
     with open(f, encoding="utf-8") as fh:

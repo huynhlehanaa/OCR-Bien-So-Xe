@@ -17,7 +17,7 @@ ocr/recognizer/
 │   ├── crnn.yaml            # Mô hình 1: experiment + model
 │   ├── resattn_cbam.yaml    # Mô hình 2: experiment + model
 │   └── resnet_noattn.yaml   # thí nghiệm tách thành phần của Mô hình 2 (chỉ Residual, không attention)
-├── splits/
+├── annotations/             # nhãn bổ sung KHÔNG có trong dataset
 │   └── test_lines.csv       # số dòng (1/2) gán tay cho 1.302 ảnh test, dùng để tính 2-Line EM
 ├── src/
 │   ├── utils.py             # tìm dataset, đọc config, đọc & kiểm tra split, khoá SHA-256, seed
@@ -69,7 +69,7 @@ Không gian tìm kiếm **chung** cho mọi mô hình nằm trong `base.yaml →
 
 ## Chạy trên Kaggle (`GPU T4`)
 1. Đưa `lp_ocr_dataset_vi_clean/` lên Kaggle thành một Dataset (~30 MB).
-2. Import notebook `ocr/05_…` hoặc `ocr/06_…`. Notebook đã đóng gói sẵn `src/`, `configs/`, `splits/` và dataset kèm split của nhóm, không cần upload mã riêng.
+2. Import notebook `ocr/05_…` hoặc `ocr/06_…`. Notebook đã đóng gói sẵn `src/`, `configs/`, `annotations/` và dataset kèm split của nhóm, không cần upload mã riêng.
 3. Gắn Dataset, chọn **GPU T4**, rồi **Save & Run All (Commit)**.
 
 Khi chạy trên máy Windows: nếu môi trường trộn NumPy của Anaconda với PyTorch cài bằng pip và DataLoader báo `libiomp5md.dll already initialized`, hãy đặt `workers = 0`.

@@ -7,7 +7,7 @@ import torch
 from torch.utils.data import Dataset
 
 from .preprocess import PlateAugment, normalize, to_model_input
-from .utils import SPLITS_DIR, load_line_labels, read_split
+from .utils import load_line_labels, read_split
 
 
 def _read_rgb(path):
@@ -20,14 +20,14 @@ def _read_rgb(path):
 class PlateOCRDataset(Dataset):
     """split: 'train_sub' | 'val_sub' | 'test'. `lines` = 1/2 nếu đã gán tay, -1 nếu chưa biết."""
 
-    def __init__(self, ds_dir, split, cfg, charset, train=False, splits_dir=SPLITS_DIR):
+    def __init__(self, ds_dir, split, cfg, charset, train=False):
         self.ds_dir, self.split, self.train = Path(ds_dir), split, train
         self.inp, self.charset = cfg["input"], charset
         rows = read_split(ds_dir, split)
         self.paths = [p for p, _ in rows]
         self.labels = [lab for _, lab in rows]
         self.images = [_read_rgb(self.ds_dir / p) for p in self.paths]
-        known = load_line_labels(splits_dir)
+        known = load_line_labels()
         self.lines = [known.get(p, -1) for p in self.paths]
         self.targets = [charset.encode(lab) for lab in self.labels]
         self.aug = PlateAugment(cfg["augment"]) if train else None
