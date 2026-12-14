@@ -1,0 +1,14 @@
+# MÔ HÌNH 1 (BASELINE) — Plain CNN + BiLSTM + CTC.  ← thành viên làm Mô hình 1 điền phần `model:` cho khớp src/models/crnn.py
+experiment:
+  name: crnn_baseline_scratch
+  description: "Baseline CRNN: CNN thuần (Conv-BN-ReLU + MaxPool bất đối xứng (2,1)) + BiLSTM 2 tầng + CTC, pretrained=False"
+
+model:
+  name: crnn
+  pretrained: false
+  hidden: 256                # BiLSTM 2 tầng, hidden 256 - giống Mô hình 2 để so sánh công bằng
+  seq_layers: 2
+
+# Không gian dò riêng của mô hình (cộng thêm vào hpo.space chung trong base.yaml)
+hpo_space:
+  # model.dropout: {type: float, low: 0.0, high: 0.3}   # bật nếu CRNN có tham số dropout

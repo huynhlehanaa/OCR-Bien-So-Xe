@@ -1,0 +1,95 @@
+# ==============================================================================
+# CONTROL SETUP CHUNG — OCR BIỂN SỐ (CTC) TRÊN `lp_ocr_dataset_vi_clean/`
+# Dùng CHUNG cho mọi mô hình so sánh (Mô hình 1: CRNN baseline · Mô hình 2: ResNet-Attention).
+# Mỗi mô hình chỉ có file YAML riêng chứa `experiment:` + `model:` — KHÔNG sửa các mục dưới đây
+# cho riêng một mô hình, nếu không phép so sánh mất công bằng.
+# Xác minh & giải thích từng lựa chọn: ocr/04_ocr_control_setup.ipynb
+# ==============================================================================
+
+# 1. Dữ liệu & cách chia (khoá bởi ocr/04)
+#    train gốc (4,966) ──group split theo biển số──► train_sub (~85%) : huấn luyện
+#                                                    val_sub   (~15%) : dò siêu tham số, chọn best.pt
+#    val gốc (1,302)  ──────────────────────────────► test            : ĐÓNG BĂNG, chỉ chấm 1 lần cuối cho mọi mô hình
+data:
+  dataset_dir: lp_ocr_dataset_vi_clean
+  splits_dir: ocr/recognizer/splits          # train_sub.txt, val_sub.txt (danh sách ảnh), test_lines.csv (số dòng, gán tay)
+  val_sub_ratio: 0.15
+  split_salt: "biensoxe-ocr-2026"            # group split tất định: md5(salt + biển số) → nhóm
+  split_sha256: a88d7034bfb10f80aab99daaaeb161f4164076ef2caa958593557adaa10685e9   # khoá bởi ocr/04 — mọi notebook train kiểm tra lại
+  charset: " 0123456789ABCDEFGHIJKLMNPQRSTUVXYZĐ"   # 36 ký tự (có khoảng trắng); lớp 0 = CTC blank
+  max_label_len: 11
+
+# 2. Tiền xử lý (giống hệt khi train, val, test và khi ghép sau YOLO)
+#    KHÔNG cắt biển 2 dòng: ảnh resize nguyên về H×W; mô hình gộp chiều cao còn `rows` hàng rồi nối
+#    hàng trên + hàng dưới thành 1 chuỗi (T = rows × W/4 = 64) cho CTC → tự đọc được cả 1 dòng lẫn 2 dòng.
+input:
+  height: 64
+  width: 128
+  channels: 3
+  rows: 2
+  normalize_mean: 0.5
+  normalize_std: 0.5
+
+# 3. Tăng cường dữ liệu (chỉ khi train) — mô phỏng ảnh do YOLO cắt ra lúc chạy thật
+augment:
+  enabled: true
+  strength: 1.0                     # hệ số nhân độ lớn mọi phép biến đổi (dò bởi HPO)
+  p_apply: 0.9                      # xác suất áp dụng chuỗi tăng cường cho 1 ảnh
+  bbox_jitter: 0.12                 # mỗi cạnh nới/co ngẫu nhiên ±12% (34% box YOLO lệch vị trí IoU 0.5–0.85)
+  rotate_deg: 7.0                   # biển nghiêng (YOLO trả bbox thẳng trục, không nắn)
+  perspective: 0.05                 # lệch góc 4 điểm tối đa 5% kích thước
+  p_downscale: 0.3                  # thu nhỏ rồi phóng lại (ảnh xa/mờ)
+  downscale_range: [0.45, 0.9]
+  p_blur: 0.2
+  brightness: 0.25
+  contrast: 0.25
+  p_noise: 0.2
+  noise_std: 8.0
+
+# 4. Huấn luyện — train trên train_sub, chọn best.pt trên val_sub.
+#    lr, weight_decay, batch_size, warmup_epochs, ema_decay là GIÁ TRỊ MẶC ĐỊNH: mỗi mô hình dò lại bằng HPO (mục 5)
+training:
+  seeds: [42, 123, 2026]            # 3 seed → báo cáo mean ± std
+  epochs: 100
+  batch_size: 64
+  optimizer: adamw
+  lr: 0.001
+  weight_decay: 0.0001
+  warmup_epochs: 3
+  lr_min_ratio: 0.01                # cosine về lr × 0.01
+  grad_clip_norm: 5.0
+  amp: true
+  ema: true
+  ema_decay: 0.999
+  workers: 4
+  select_metric: strict_em          # chọn best.pt theo Strict EM trên val_sub (hoà → CER thấp hơn)
+
+# 5. Dò siêu tham số (HPO) — CÙNG không gian & CÙNG ngân sách cho mọi mô hình (so sánh công bằng)
+#    Mỗi lần thử: huấn luyện trên train_sub, chấm val_sub (KHÔNG bao giờ dùng test).
+#    Mô hình có thể khai báo thêm `hpo_space:` riêng (vd model.dropout) trong YAML của nó.
+hpo:
+  n_trials: 30                      # số lần thử cho MỖI mô hình
+  epochs_per_trial: 50              # mỗi lần thử train ngắn hơn bản cuối (100 epoch)
+  seed: 42                          # seed huấn luyện mỗi lần thử + seed của bộ lấy mẫu TPE
+  sampler: tpe                      # Optuna TPE (Bayesian), n_startup_trials lấy ngẫu nhiên trước
+  n_startup_trials: 8
+  pruner:                           # cắt sớm lần thử kém hơn trung vị các lần trước ở cùng epoch
+    n_startup_trials: 6
+    n_warmup_epochs: 20             # CTC thường đứng yên ~500 bước đầu → không cắt quá sớm
+  objective: strict_em              # tối đa Strict EM tốt nhất trên val_sub (hoà → CER thấp hơn)
+  space:
+    training.lr:            {type: float, low: 0.0003, high: 0.003, log: true}
+    training.weight_decay:  {type: float, low: 0.00001, high: 0.01, log: true}
+    training.batch_size:    {type: categorical, choices: [32, 64, 128]}
+    training.warmup_epochs: {type: categorical, choices: [1, 3, 5]}
+    training.ema_decay:     {type: categorical, choices: [0.995, 0.999, 0.9995]}
+    augment.strength:       {type: float, low: 0.5, high: 1.5}
+    augment.p_apply:        {type: float, low: 0.5, high: 0.95}
+
+# 6. Đánh giá — bảng KPI chính (thống nhất toàn nhóm), chấm trên test 1 lần cuối
+evaluation:
+  main_kpis: [strict_em, nospace_em, cer, one_minus_ned, two_line_em, params_m, latency_ms]
+  latency:
+    batch_size: 1
+    warmup: 50
+    iters: 300                      # đo forward + giải mã greedy CTC, đơn vị ms/ảnh
