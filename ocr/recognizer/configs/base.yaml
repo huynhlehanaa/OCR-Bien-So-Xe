@@ -12,12 +12,10 @@
 #                         phân tầng = type)
 #    val gốc (1,302)  ─────────────────────────► test.txt      (1,302) : ĐÓNG BĂNG, chỉ chấm 1 lần cuối cho mọi mô hình
 #    0 biển số chung giữa 3 tập (kiểm tra bởi verify_split ở ocr/04 và mỗi lần train)
+#    Số dòng (1/2) gán tay cho 1,302 ảnh test (→ 2-Line EM): ocr/recognizer/splits/test_lines.csv
 data:
-  dataset_dir: lp_ocr_dataset_vi_clean
-  lines_file: ocr/recognizer/splits/test_lines.csv   # số dòng (1/2) gán tay cho 1,302 ảnh test → 2-Line EM
   split_sha256: 779e6d7318d0b6c0cc14232143b2dde4f12fe253b0176d6dac5e9615ecf472b5   # băm train_sub/val_sub/test — mọi notebook train kiểm tra lại
   charset: " 0123456789ABCDEFGHIJKLMNPQRSTUVXYZĐ"   # 36 ký tự (có khoảng trắng); lớp 0 = CTC blank
-  max_label_len: 11
 
 # 2. Tiền xử lý (giống hệt khi train, val, test và khi ghép sau YOLO)
 #    KHÔNG cắt biển 2 dòng: ảnh resize nguyên về H×W; mô hình gộp chiều cao còn `rows` hàng rồi nối
@@ -94,8 +92,6 @@ hpo:
 
 # 6. Đánh giá — bảng KPI chính (thống nhất toàn nhóm), chấm trên test 1 lần cuối
 evaluation:
-  main_kpis: [strict_em, nospace_em, cer, one_minus_ned, two_line_em, params_m, latency_ms]
-  latency:
-    batch_size: 1
+  latency:                          # batch 1, đo forward + giải mã greedy CTC, đơn vị ms/ảnh
     warmup: 50
-    iters: 300                      # đo forward + giải mã greedy CTC, đơn vị ms/ảnh
+    iters: 300

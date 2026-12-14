@@ -27,5 +27,5 @@ BienSoXe/
 └── archive_clean/              dữ liệu detection đã làm sạch (README + reports/ + dataset.yaml)
 ```
 
-Các notebook huấn luyện sau này đặt trong `ocr/` và `det/`, đánh số tiếp từ `04_…`.
+Mỗi thư mục `ocr/` và `det/` đánh số notebook theo thứ tự chạy: `01–03` dữ liệu (phân tích, làm sạch, EDA), `04` control setup, `05–06` huấn luyện các mô hình.
 Notebook chạy được ở mọi thư mục con: thư mục gốc dự án được xác định bằng cách tìm `utils/lp_utils.py`.
