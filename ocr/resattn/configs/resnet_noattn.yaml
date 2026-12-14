@@ -1,0 +1,10 @@
+# Thí nghiệm tách thành phần (ablation): như resattn_cbam.yaml nhưng KHÔNG attention
+# → đo riêng đóng góp của CBAM. Chỉ ghi phần khác; mọi thứ còn lại lấy từ file gốc.
+extends: resattn_cbam.yaml
+
+experiment:
+  name: resnet_noattn_bilstm_scratch
+  description: "Ablation: ResNet (skip connection) + BiLSTM 2 tầng + CTC, không attention"
+
+model:
+  attention: none

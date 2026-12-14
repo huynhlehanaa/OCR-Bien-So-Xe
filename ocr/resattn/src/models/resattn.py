@@ -9,7 +9,7 @@ Backbone (đầu vào C×64×128, ảnh nguyên - không cắt biển 2 dòng):
     collapse Conv(2×1, stride 2×1) BN ReLU                           → 256 × 2 × 32  (2 hàng)
     unfold_rows: hàng trên rồi hàng dưới                             → chuỗi T = 64
 Mỗi block: Conv3×3 BN ReLU Conv3×3 BN → [Attention SE | CBAM] → (+ skip nếu residual) → ReLU
-Đầu chuỗi: BiLSTM 2 tầng (mặc định, GIỐNG baseline để chỉ khác backbone) | BiGRU | Transformer-Encoder.
+Đầu chuỗi: BiLSTM 2 tầng (mặc định) | BiGRU | Transformer-Encoder.
 
 Các công tắc trong config dùng cho thí nghiệm tách thành phần (ablation):
     residual: true/false   attention: none/se/cbam   sequence: bilstm/bigru/transformer

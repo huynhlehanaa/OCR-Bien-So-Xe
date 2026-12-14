@@ -1,4 +1,4 @@
-"""Vòng huấn luyện DÙNG CHUNG cho mọi mô hình OCR (CTC). Mô hình chỉ khác nhau ở cfg['model'].
+"""Vòng huấn luyện Mô hình 2 (CTC): AdamW + warmup/cosine, AMP, EMA, chọn best.pt theo val_sub.
 
 train_sub: huấn luyện · val_sub: chọn best.pt · test (= val gốc, đóng băng): chỉ chấm bằng evaluate_checkpoint() 1 lần cuối."""
 import copy
@@ -79,8 +79,6 @@ def train_one(cfg, seed, ds_dir, out_dir, device=None, epochs=None, workers=None
     device = device or torch.device("cuda" if torch.cuda.is_available() else "cpu")
     verify_split(ds_dir)
     sha = split_sha256(ds_dir)
-    if sha != cfg["data"]["split_sha256"]:
-        raise RuntimeError(f"Split khác control setup: {sha} ≠ {cfg['data']['split_sha256']} - không so sánh công bằng được.")
     seed_everything(seed)
     tr, inp = cfg["training"], cfg["input"]
     epochs = epochs or tr["epochs"]

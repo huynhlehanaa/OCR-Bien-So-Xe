@@ -2,7 +2,7 @@
 
 KHÔNG cắt biển 2 dòng: ảnh được resize nguyên về H×W. Mô hình gộp chiều cao còn `rows` (= 2) hàng rồi nối
 hàng trên + hàng dưới thành một chuỗi cho CTC, nên tự đọc được cả biển 1 dòng lẫn 2 dòng mà không cần biết
-trước số dòng (tỉ lệ khung ảnh không phân biệt được số dòng - xem ocr/04).
+trước số dòng (tỉ lệ khung ảnh xác định sai số dòng ở 10,9% ảnh test).
 """
 import cv2
 import numpy as np

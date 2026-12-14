@@ -1,12 +1,12 @@
-"""Dò siêu tham số (HPO) bằng Optuna — CÙNG không gian tìm kiếm & CÙNG ngân sách cho mọi mô hình.
+"""Dò siêu tham số (HPO) bằng Optuna trên val_sub (không bao giờ dùng test).
 
-Quy trình (mỗi mô hình):
+Quy trình:
     A. run_hpo(): n_trials lần thử, mỗi lần train trên train_sub (epochs_per_trial, seed cố định) → điểm trên val_sub.
        TPE (Bayesian) đề xuất bộ siêu tham số tiếp theo từ các lần trước; MedianPruner cắt sớm lần thử kém.
     B. best_config(): áp bộ tốt nhất vào config → huấn luyện cuối 3 seed × 100 epoch (train_one).
     C. Chấm test đóng băng 1 lần (evaluate_checkpoint). HPO KHÔNG BAO GIỜ nhìn thấy test.
 
-Không gian = base.yaml → hpo.space (chung) + YAML mô hình → hpo_space (riêng, vd model.dropout).
+Không gian tìm kiếm: config → hpo.space.
 Mỗi khoá là đường dẫn "mục.tham_số" trong config, vd training.lr, augment.strength.
 """
 import copy
@@ -18,9 +18,7 @@ from .utils import save_json
 
 
 def get_space(cfg):
-    space = dict(cfg["hpo"]["space"])
-    space.update(cfg.get("hpo_space") or {})
-    return space
+    return dict(cfg["hpo"]["space"])
 
 
 def apply_params(cfg, params):

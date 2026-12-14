@@ -1,4 +1,4 @@
-"""Tiện ích dùng chung: tìm thư mục, đọc config, seed, khoá split (SHA-256), đọc nhãn."""
+"""Tiện ích: tìm dataset, đọc config, đọc & kiểm tra split của nhóm, seed, nhãn số dòng."""
 import copy
 import csv
 import hashlib
@@ -56,7 +56,7 @@ def _split_files(ds_dir):
 
 
 def split_sha256(ds_dir):
-    """Mã băm của 3 file split của nhóm (train_sub/val_sub/test) - mọi mô hình phải dùng đúng split này.
+    """Mã băm của 3 file split của nhóm (train_sub/val_sub/test) - ghi vào summary.json để biết kết quả chạy trên split nào.
     Chuẩn hoá xuống dòng (CRLF → LF) để không lệch khi git trên Windows tự đổi line ending."""
     h = hashlib.sha256()
     for f in _split_files(ds_dir):
@@ -126,19 +126,13 @@ def _deep_merge(a, b):
     return out
 
 
-def load_config(model_cfg_path, base_cfg_path=None):
-    """base.yaml (control setup chung) + YAML của mô hình (experiment, model, hpo_space). Mô hình KHÔNG được ghi đè
-    data/input/augment/training/evaluation/hpo - kiểm tra để giữ phép so sánh công bằng."""
-    model_cfg_path = Path(model_cfg_path)
-    base_cfg_path = Path(base_cfg_path or model_cfg_path.parent / "base.yaml")
-    base = yaml.safe_load(base_cfg_path.read_text(encoding="utf-8"))
-    mcfg = yaml.safe_load(model_cfg_path.read_text(encoding="utf-8"))
-    shared = {"data", "input", "augment", "training", "evaluation", "hpo"}
-    overridden = shared & set(mcfg)
-    if overridden and not mcfg.get("allow_override_shared", False):
-        raise ValueError(f"{model_cfg_path.name} ghi đè mục dùng chung {sorted(overridden)} - phá vỡ so sánh công bằng. "
-                         "Nếu chỉ là thí nghiệm phụ, đặt allow_override_shared: true và ghi rõ trong báo cáo.")
-    return _deep_merge(base, mcfg)
+def load_config(path):
+    """Đọc YAML config. File có `extends: <file khác>` thì lấy file đó làm gốc rồi ghi đè phần khác biệt
+    (dùng cho thí nghiệm tách thành phần, vd resnet_noattn.yaml chỉ đổi model.attention)."""
+    path = Path(path)
+    cfg = yaml.safe_load(path.read_text(encoding="utf-8"))
+    parent = cfg.pop("extends", None)
+    return _deep_merge(load_config(path.parent / parent), cfg) if parent else cfg
 
 
 def seed_everything(seed, deterministic=False):
@@ -160,6 +154,6 @@ def save_json(obj, path):
 def config_fingerprint(cfg, n=8):
     """Mã băm ngắn của mọi thiết lập ảnh hưởng tới kết quả (dữ liệu, tiền xử lý, tăng cường, huấn luyện, HPO, mô hình).
     Dùng đặt tên thư mục kết quả: đổi config → thư mục mới, không bao giờ trộn/tiếp tục nhầm kết quả của config cũ."""
-    keep = {k: copy.deepcopy(cfg[k]) for k in ("data", "input", "augment", "training", "hpo", "model", "hpo_space") if k in cfg}
+    keep = {k: copy.deepcopy(cfg[k]) for k in ("data", "input", "augment", "training", "hpo", "model") if k in cfg}
     keep.get("training", {}).pop("workers", None)
     return hashlib.sha256(json.dumps(keep, sort_keys=True, ensure_ascii=False, default=str).encode("utf-8")).hexdigest()[:n]

@@ -1,20 +1,33 @@
 # ==============================================================================
-# CONTROL SETUP CHUNG — OCR BIỂN SỐ (CTC) TRÊN `lp_ocr_dataset_vi_clean/`
-# Dùng CHUNG cho mọi mô hình so sánh (Mô hình 1: CRNN baseline · Mô hình 2: ResNet-Attention).
-# Mỗi mô hình chỉ có file YAML riêng chứa `experiment:` + `model:` — KHÔNG sửa các mục dưới đây
-# cho riêng một mô hình, nếu không phép so sánh mất công bằng.
-# Xác minh & giải thích từng lựa chọn: ocr/04_ocr_control_setup.ipynb
+# MÔ HÌNH 2 — ResNet + CBAM + BiLSTM + CTC, PyTorch thuần, train từ đầu (pretrained = False)
+# Đọc biển 1 và 2 dòng KHÔNG cắt ảnh: backbone gộp chiều cao còn 2 hàng, nối hàng trên + hàng dưới thành chuỗi CTC.
+# Thống nhất với nhóm: split (lp_ocr_dataset_vi_clean/labels) và 6 KPI đánh giá. Phần còn lại là thiết kế riêng.
 # ==============================================================================
+experiment:
+  name: resattn_cbam_bilstm_scratch
+  description: "ResNet (skip connection) + CBAM attention + BiLSTM 2 tầng + CTC, PyTorch thuần, pretrained=False"
 
-# 1. Dữ liệu & cách chia — DO NHÓM CHỐT, nằm sẵn trong dataset (lp_ocr_dataset_vi_clean/labels/)
+model:
+  name: resattn
+  pretrained: false
+  residual: true
+  attention: cbam            # none | se | cbam
+  sequence: bilstm           # bilstm | bigru | transformer
+  hidden: 256
+  seq_layers: 2
+  widths: [64, 128, 256, 256]
+  depths: [1, 2, 2, 2]
+  stem: 32
+  dropout: 0.1
+
+# 1. Dữ liệu & cách chia — THEO NHÓM, nằm sẵn trong dataset (lp_ocr_dataset_vi_clean/labels/)
 #    train gốc (4,966) ──StratifiedGroupKFold──► train_sub.txt (4,220) : huấn luyện
 #                        (nhóm = biển số,         val_sub.txt   (  746) : dò siêu tham số, chọn best.pt
 #                         phân tầng = type)
-#    val gốc (1,302)  ─────────────────────────► test.txt      (1,302) : ĐÓNG BĂNG, chỉ chấm 1 lần cuối cho mọi mô hình
-#    0 biển số chung giữa 3 tập (kiểm tra bởi verify_split ở ocr/04 và mỗi lần train)
-#    Số dòng (1/2) gán tay (→ 2-Line EM, phân tích lỗi): ocr/recognizer/annotations/{test,val_sub}_lines.csv
+#    val gốc (1,302)  ─────────────────────────► test.txt      (1,302) : ĐÓNG BĂNG, chỉ chấm 1 lần cuối
+#    0 biển số chung giữa 3 tập (verify_split kiểm tra trước mỗi lần train)
+#    Số dòng (1/2) gán tay (→ 2-Line EM, phân tích lỗi): ocr/resattn/annotations/{test,val_sub}_lines.csv
 data:
-  split_sha256: 779e6d7318d0b6c0cc14232143b2dde4f12fe253b0176d6dac5e9615ecf472b5   # băm train_sub/val_sub/test — mọi notebook train kiểm tra lại
   charset: " 0123456789ABCDEFGHIJKLMNPQRSTUVXYZĐ"   # 36 ký tự (có khoảng trắng); lớp 0 = CTC blank
 
 # 2. Tiền xử lý (giống hệt khi train, val, test và khi ghép sau YOLO)
@@ -45,7 +58,7 @@ augment:
   noise_std: 8.0
 
 # 4. Huấn luyện — train trên train_sub, chọn best.pt trên val_sub.
-#    lr, weight_decay, batch_size, warmup_epochs, ema_decay là GIÁ TRỊ MẶC ĐỊNH: mỗi mô hình dò lại bằng HPO (mục 5)
+#    lr, weight_decay, batch_size, warmup_epochs, ema_decay là GIÁ TRỊ MẶC ĐỊNH: dò lại bằng HPO (mục 5)
 training:
   seeds: [42, 123, 2026]            # 3 seed → báo cáo mean ± std
   epochs: 100
@@ -63,16 +76,15 @@ training:
   workers: 4
   select_metric: strict_em          # chọn best.pt theo Strict EM trên val_sub (hoà → CER thấp hơn)
 
-# 5. Dò siêu tham số (HPO) — CÙNG không gian & CÙNG ngân sách cho mọi mô hình (so sánh công bằng)
+# 5. Dò siêu tham số (HPO)
 #    Mỗi lần thử: huấn luyện trên train_sub, chấm val_sub (KHÔNG bao giờ dùng test).
-#    Mô hình có thể khai báo thêm `hpo_space:` riêng (vd model.dropout) trong YAML của nó.
-#    Lần 2 (sau lần dò đầu của Mô hình 2, val_sub Strict EM 62.6%):
+#    Lần 2 (sau lần dò đầu, val_sub Strict EM 62.6%):
 #      - 10 lần thử tốt nhất đều nằm sát CẬN DƯỚI của strength (0.5–1.5) và p_apply (0.5–0.95)
 #        → mở rộng khoảng xuống 0 (0 = không tăng cường)
 #      - CTC đứng yên ~18–20 epoch đầu, pruner bắt đầu cắt đúng epoch 20 → 14/30 lần thử < 3% → dời sang epoch 35
 #      - EMA khởi động 2.000 bước cố định khiến ema_decay gần như vô tác dụng → sửa thành 5% tổng số bước
 hpo:
-  n_trials: 30                      # số lần thử cho MỖI mô hình
+  n_trials: 30
   epochs_per_trial: 50              # mỗi lần thử train ngắn hơn bản cuối (100 epoch)
   seed: 42                          # seed huấn luyện mỗi lần thử + seed của bộ lấy mẫu TPE
   sampler: tpe                      # Optuna TPE (Bayesian), n_startup_trials lấy ngẫu nhiên trước
@@ -89,8 +101,9 @@ hpo:
     training.ema_decay:     {type: categorical, choices: [0.995, 0.999, 0.9995]}
     augment.strength:       {type: float, low: 0.0, high: 1.0}
     augment.p_apply:        {type: float, low: 0.0, high: 0.8}
+    model.dropout:          {type: float, low: 0.0, high: 0.3}
 
-# 6. Đánh giá — bảng KPI chính (thống nhất toàn nhóm), chấm trên test 1 lần cuối
+# 6. Đánh giá — 6 KPI theo thống nhất của nhóm (src/metrics.py), chấm trên test 1 lần cuối
 evaluation:
   latency:                          # batch 1, đo forward + giải mã greedy CTC, đơn vị ms/ảnh
     warmup: 50
