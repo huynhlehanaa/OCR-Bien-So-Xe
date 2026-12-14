@@ -23,7 +23,7 @@ class PlateOCRDataset(Dataset):
     def __init__(self, ds_dir, split, cfg, charset, train=False, splits_dir=SPLITS_DIR):
         self.ds_dir, self.split, self.train = Path(ds_dir), split, train
         self.inp, self.charset = cfg["input"], charset
-        rows = read_split(ds_dir, splits_dir, split)
+        rows = read_split(ds_dir, split)
         self.paths = [p for p, _ in rows]
         self.labels = [lab for _, lab in rows]
         self.images = [_read_rgb(self.ds_dir / p) for p in self.paths]

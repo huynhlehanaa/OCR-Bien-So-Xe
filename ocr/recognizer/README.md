@@ -17,12 +17,10 @@ ocr/recognizer/
 │   ├── crnn.yaml            # Mô hình 1: experiment + model
 │   ├── resattn_cbam.yaml    # Mô hình 2: experiment + model
 │   └── resnet_noattn.yaml   # thí nghiệm tách thành phần của Mô hình 2 (chỉ Residual, không attention)
-├── splits/                  # tạo/kiểm tra bởi ocr/04: KHÔNG sửa tay
-│   ├── train_sub.txt        # ~85% train gốc, chia theo nhóm biển số
-│   ├── val_sub.txt          # ~15% train gốc: dò siêu tham số, chọn best.pt
+├── splits/
 │   └── test_lines.csv       # số dòng (1/2) gán tay cho 1.302 ảnh test, dùng để tính 2-Line EM
 ├── src/
-│   ├── utils.py             # tìm dataset, đọc config, chia nhóm, khoá SHA-256, seed
+│   ├── utils.py             # tìm dataset, đọc config, đọc & kiểm tra split, khoá SHA-256, seed
 │   ├── charset.py           # 36 ký tự + CTC blank, giải mã greedy
 │   ├── preprocess.py        # resize 64×128 + tăng cường dữ liệu (chỉ dùng OpenCV/NumPy)
 │   ├── dataset.py           # Dataset PyTorch (nạp ảnh vào RAM) + collate cho CTC
@@ -37,12 +35,14 @@ ocr/recognizer/
 ```
 
 ## Dữ liệu & cách chia
+Dùng **split do nhóm chốt**, nằm sẵn trong `lp_ocr_dataset_vi_clean/labels/` (cách tạo: xem README của dataset):
 ```
-train gốc (4.966) ── chia theo NHÓM biển số ──► train_sub (4.218) : huấn luyện
-                                               val_sub   (748)   : dò siêu tham số, chọn best.pt
-val gốc (1.302)   ───────────────────────────► test              : ĐÓNG BĂNG, chỉ chấm 1 lần cuối cho mọi mô hình
+train gốc (4.966) ── StratifiedGroupKFold ──► train_sub.txt (4.220) : huấn luyện
+                     nhóm = biển số           val_sub.txt   (746)   : dò siêu tham số, chọn best.pt
+                     phân tầng = type
+val gốc (1.302)   ──────────────────────────► test.txt      (1.302) : ĐÓNG BĂNG, chỉ chấm 1 lần cuối cho mọi mô hình
 ```
-Không có biển số nào nằm ở hai tập. Mọi lần huấn luyện đều so sánh SHA-256 của split với `base.yaml`, và dừng ngay nếu khác.
+Mỗi lần huấn luyện đều chạy `verify_split()` (train_sub ∪ val_sub = train, test = val, không biển số nào nằm ở hai tập, mọi ảnh tồn tại), rồi so SHA-256 của 3 file split với `base.yaml`; khác là dừng ngay.
 
 ## Giao diện mô hình (bắt buộc)
 ```python
@@ -69,7 +69,7 @@ Không gian tìm kiếm **chung** cho mọi mô hình nằm trong `base.yaml →
 
 ## Chạy trên Kaggle (`GPU T4`)
 1. Đưa `lp_ocr_dataset_vi_clean/` lên Kaggle thành một Dataset (~30 MB).
-2. Import notebook `ocr/05_…` hoặc `ocr/06_…`. Notebook đã đóng gói sẵn `src/`, `configs/` và `splits/`, không cần upload mã riêng.
+2. Import notebook `ocr/05_…` hoặc `ocr/06_…`. Notebook đã đóng gói sẵn `src/`, `configs/`, `splits/` và dataset kèm split của nhóm, không cần upload mã riêng.
 3. Gắn Dataset, chọn **GPU T4**, rồi **Save & Run All (Commit)**.
 
 Khi chạy trên máy Windows: nếu môi trường trộn NumPy của Anaconda với PyTorch cài bằng pip và DataLoader báo `libiomp5md.dll already initialized`, hãy đặt `workers = 0`.
@@ -92,3 +92,4 @@ Khi chạy trên máy Windows: nếu môi trường trộn NumPy của Anaconda 
 - Pruner chỉ bắt đầu cắt từ epoch 35.
 - EMA khởi động bằng 5% tổng số bước (`training.ema_warmup_ratio`), nên decay đạt giá trị cấu hình từ khoảng giữa quá trình huấn luyện.
 - Thư mục kết quả có dạng `<EXP>__<mã config>`: đổi config thì tự tạo thư mục mới, không tiếp tục nhầm study của lần chạy trước.
+- **Chuyển sang split chung của nhóm** (`lp_ocr_dataset_vi_clean/labels/train_sub|val_sub|test.txt`, 4.220 / 746 / 1.302) thay cho split md5 riêng (4.218 / 748). Tập test không đổi; train_sub/val_sub khác nên **kết quả lần 1 (val_sub cũ) không so trực tiếp được với lần 2**.

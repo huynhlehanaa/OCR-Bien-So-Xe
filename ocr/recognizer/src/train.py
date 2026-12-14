@@ -15,7 +15,7 @@ from .charset import Charset
 from .dataset import PlateOCRDataset, ctc_collate, worker_init_fn
 from .metrics import benchmark_latency, count_params, evaluate
 from .models import build_model
-from .utils import SPLITS_DIR, save_json, seed_everything, split_sha256
+from .utils import SPLITS_DIR, save_json, seed_everything, split_sha256, verify_split
 
 
 class ModelEMA:
@@ -76,7 +76,8 @@ def train_one(cfg, seed, ds_dir, out_dir, device=None, epochs=None, workers=None
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     device = device or torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    sha = split_sha256(ds_dir, splits_dir)
+    verify_split(ds_dir)
+    sha = split_sha256(ds_dir)
     if sha != cfg["data"]["split_sha256"]:
         raise RuntimeError(f"Split khác control setup: {sha} ≠ {cfg['data']['split_sha256']} - không so sánh công bằng được.")
     seed_everything(seed)

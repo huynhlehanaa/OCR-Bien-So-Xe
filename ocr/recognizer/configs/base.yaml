@@ -6,16 +6,16 @@
 # Xác minh & giải thích từng lựa chọn: ocr/04_ocr_control_setup.ipynb
 # ==============================================================================
 
-# 1. Dữ liệu & cách chia (khoá bởi ocr/04)
-#    train gốc (4,966) ──group split theo biển số──► train_sub (~85%) : huấn luyện
-#                                                    val_sub   (~15%) : dò siêu tham số, chọn best.pt
-#    val gốc (1,302)  ──────────────────────────────► test            : ĐÓNG BĂNG, chỉ chấm 1 lần cuối cho mọi mô hình
+# 1. Dữ liệu & cách chia — DO NHÓM CHỐT, nằm sẵn trong dataset (lp_ocr_dataset_vi_clean/labels/)
+#    train gốc (4,966) ──StratifiedGroupKFold──► train_sub.txt (4,220) : huấn luyện
+#                        (nhóm = biển số,         val_sub.txt   (  746) : dò siêu tham số, chọn best.pt
+#                         phân tầng = type)
+#    val gốc (1,302)  ─────────────────────────► test.txt      (1,302) : ĐÓNG BĂNG, chỉ chấm 1 lần cuối cho mọi mô hình
+#    0 biển số chung giữa 3 tập (kiểm tra bởi verify_split ở ocr/04 và mỗi lần train)
 data:
   dataset_dir: lp_ocr_dataset_vi_clean
-  splits_dir: ocr/recognizer/splits          # train_sub.txt, val_sub.txt (danh sách ảnh), test_lines.csv (số dòng, gán tay)
-  val_sub_ratio: 0.15
-  split_salt: "biensoxe-ocr-2026"            # group split tất định: md5(salt + biển số) → nhóm
-  split_sha256: a88d7034bfb10f80aab99daaaeb161f4164076ef2caa958593557adaa10685e9   # khoá bởi ocr/04 — mọi notebook train kiểm tra lại
+  lines_file: ocr/recognizer/splits/test_lines.csv   # số dòng (1/2) gán tay cho 1,302 ảnh test → 2-Line EM
+  split_sha256: 779e6d7318d0b6c0cc14232143b2dde4f12fe253b0176d6dac5e9615ecf472b5   # băm train_sub/val_sub/test — mọi notebook train kiểm tra lại
   charset: " 0123456789ABCDEFGHIJKLMNPQRSTUVXYZĐ"   # 36 ký tự (có khoảng trắng); lớp 0 = CTC blank
   max_label_len: 11
 

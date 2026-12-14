@@ -44,19 +44,21 @@ def resolve_dataset_dir(override=None, name=DATASET_NAME):
 
 
 SPLITS = ("train_sub", "val_sub", "test")
-SPLITS_DIR = Path(__file__).resolve().parents[1] / "splits"   # ocr/recognizer/splits (cùng cấu trúc trên Kaggle)
+# Cách chia do nhóm chốt, nằm sẵn trong dataset: labels/train_sub.txt, val_sub.txt, test.txt
+# (StratifiedGroupKFold theo biển số, phân tầng theo type - xem lp_ocr_dataset_vi_clean/README.md).
+# ocr/recognizer/splits chỉ còn test_lines.csv (số dòng gán tay cho tập test, dùng tính 2-Line EM).
+SPLITS_DIR = Path(__file__).resolve().parents[1] / "splits"
 
 
-def _split_files(ds_dir, splits_dir):
-    return [Path(ds_dir) / "labels" / "train.txt", Path(ds_dir) / "labels" / "val.txt",
-            Path(splits_dir) / "train_sub.txt", Path(splits_dir) / "val_sub.txt"]
+def _split_files(ds_dir):
+    return [Path(ds_dir) / "labels" / f"{s}.txt" for s in SPLITS]
 
 
-def split_sha256(ds_dir, splits_dir):
-    """Mã băm của dataset (train/val gốc) + cách chia train_sub/val_sub - mọi mô hình phải dùng đúng split này.
+def split_sha256(ds_dir):
+    """Mã băm của 3 file split của nhóm (train_sub/val_sub/test) - mọi mô hình phải dùng đúng split này.
     Chuẩn hoá xuống dòng (CRLF → LF) để không lệch khi git trên Windows tự đổi line ending."""
     h = hashlib.sha256()
-    for f in _split_files(ds_dir, splits_dir):
+    for f in _split_files(ds_dir):
         h.update(f.read_bytes().replace(b"\r\n", b"\n"))
         h.update(b"\n--split--\n")
     return h.hexdigest()
@@ -64,7 +66,7 @@ def split_sha256(ds_dir, splits_dir):
 
 def _read_tsv(path):
     rows = []
-    with open(path, encoding="utf-8") as f:
+    with open(path, encoding="utf-8-sig") as f:
         for line in f:
             line = line.rstrip("\r\n")
             if line:
@@ -78,23 +80,33 @@ def read_labels(ds_dir, split):
     return _read_tsv(Path(ds_dir) / "labels" / f"{split}.txt")
 
 
-def read_split(ds_dir, splits_dir, name):
-    """name = 'train_sub' | 'val_sub' (từ splits_dir) | 'test' (= val gốc, đóng băng)."""
-    if name == "test":
-        return read_labels(ds_dir, "val")
+def read_split(ds_dir, name):
+    """name = 'train_sub' | 'val_sub' | 'test' (đóng băng, = val gốc) - đọc từ <dataset>/labels/<name>.txt."""
     if name not in SPLITS:
         raise ValueError(f"split '{name}' không hợp lệ, chọn trong {SPLITS}")
-    return _read_tsv(Path(splits_dir) / f"{name}.txt")
+    return _read_tsv(Path(ds_dir) / "labels" / f"{name}.txt")
 
 
-def make_group_split(ds_dir, ratio=0.15, salt="biensoxe-ocr-2026"):
-    """Chia train gốc → (train_sub, val_sub) theo NHÓM biển số: mọi ảnh cùng biển số về cùng một phía.
-    Tất định: nhóm vào val_sub khi md5(salt + biển số) < ratio (không phụ thuộc thứ tự, máy hay thư viện)."""
-    tr, va = [], []
-    for p, lab in read_labels(ds_dir, "train"):
-        u = int(hashlib.md5((salt + lab).encode("utf-8")).hexdigest()[:8], 16) / 0xFFFFFFFF
-        (va if u < ratio else tr).append((p, lab))
-    return tr, va
+def verify_split(ds_dir):
+    """Kiểm tra split của nhóm: train_sub ∪ val_sub = train (không trùng, không thiếu), test = val,
+    không biển số nào nằm ở 2 tập, mọi ảnh tồn tại. Trả về dict các kiểm tra (True = đạt); raise nếu có lỗi."""
+    sp = {s: read_split(ds_dir, s) for s in SPLITS}
+    train, val = read_labels(ds_dir, "train"), read_labels(ds_dir, "val")
+    plates = {s: {lab for _, lab in r} for s, r in sp.items()}
+    paths = [p for r in sp.values() for p, _ in r]
+    checks = {
+        "train_sub ∪ val_sub = train": sorted(sp["train_sub"] + sp["val_sub"]) == sorted(train),
+        "test = val gốc": sorted(sp["test"]) == sorted(val),
+        "không ảnh trùng giữa các tập": len(paths) == len(set(paths)),
+        "0 biển số chung train_sub/val_sub": not (plates["train_sub"] & plates["val_sub"]),
+        "0 biển số chung train_sub/test": not (plates["train_sub"] & plates["test"]),
+        "0 biển số chung val_sub/test": not (plates["val_sub"] & plates["test"]),
+        "mọi ảnh tồn tại": all((Path(ds_dir) / p).exists() for p in paths),
+    }
+    bad = [k for k, v in checks.items() if not v]
+    if bad:
+        raise RuntimeError(f"Split của nhóm không hợp lệ: {bad}")
+    return checks
 
 
 def load_line_labels(splits_dir=SPLITS_DIR):
@@ -104,12 +116,6 @@ def load_line_labels(splits_dir=SPLITS_DIR):
         return {}
     with open(f, encoding="utf-8") as fh:
         return {r["path"]: int(r["lines"]) for r in csv.DictReader(fh)}
-
-
-def write_split(rows, path):
-    Path(path).parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "w", encoding="utf-8", newline="\n") as f:
-        f.write("".join(f"{p}\t{lab}\n" for p, lab in rows))
 
 
 def _deep_merge(a, b):
