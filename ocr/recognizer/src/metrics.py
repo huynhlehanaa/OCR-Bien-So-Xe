@@ -28,6 +28,33 @@ def edit_distance(a, b):
     return prev[-1]
 
 
+def edit_ops(gt, pred):
+    """Căn chỉnh Levenshtein nhãn ↔ dự đoán → list (loại, vị trí trong nhãn, ký tự nhãn, ký tự dự đoán).
+    loại: 'sub' (đọc nhầm), 'del' (bỏ sót ký tự của nhãn), 'ins' (thêm ký tự thừa). Dùng cho phân tích lỗi."""
+    n, m = len(gt), len(pred)
+    d = [[0] * (m + 1) for _ in range(n + 1)]
+    for i in range(n + 1):
+        d[i][0] = i
+    for j in range(m + 1):
+        d[0][j] = j
+    for i in range(1, n + 1):
+        for j in range(1, m + 1):
+            d[i][j] = min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (gt[i - 1] != pred[j - 1]))
+    ops, i, j = [], n, m
+    while i > 0 or j > 0:
+        if i > 0 and j > 0 and d[i][j] == d[i - 1][j - 1] + (gt[i - 1] != pred[j - 1]):
+            if gt[i - 1] != pred[j - 1]:
+                ops.append(("sub", i - 1, gt[i - 1], pred[j - 1]))
+            i, j = i - 1, j - 1
+        elif i > 0 and d[i][j] == d[i - 1][j] + 1:
+            ops.append(("del", i - 1, gt[i - 1], ""))
+            i -= 1
+        else:
+            ops.append(("ins", i, "", pred[j - 1]))
+            j -= 1
+    return ops[::-1]
+
+
 def compute_kpis(preds, gts, lines=None):
     """preds, gts: list[str]; lines: list[int] (1/2). Trả về dict, đơn vị %."""
     n = len(gts)

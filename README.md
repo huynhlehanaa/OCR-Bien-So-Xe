@@ -16,6 +16,7 @@ BienSoXe/
 │   ├── manual_review.json        quyết định từ việc duyệt bằng mắt (02_clean dùng file này)
 │   ├── 04_ocr_control_setup.ipynb  control setup CHUNG cho các mô hình OCR được so sánh
 │   ├── 05_crnn_baseline_scratch.ipynb · 06_resattn_scratch.ipynb   huấn luyện Mô hình 1 / Mô hình 2 (Kaggle)
+│   ├── 07_error_analysis.ipynb   phân tích lỗi: theo số dòng, loại biển, độ phân giải, ma trận nhầm lẫn, ảnh nghi nhãn sai
 │   └── recognizer/               khung OCR CTC dùng chung: configs, splits, src (xem README trong đó)
 ├── det/                        bài toán phát hiện biển số, cấu trúc giống ocr/ (+ yolov3/)
 ├── utils/
@@ -27,5 +28,5 @@ BienSoXe/
 └── archive_clean/              dữ liệu detection đã làm sạch (README + reports/ + dataset.yaml)
 ```
 
-Mỗi thư mục `ocr/` và `det/` đánh số notebook theo thứ tự chạy: `01–03` dữ liệu (phân tích, làm sạch, EDA), `04` control setup, `05–06` huấn luyện các mô hình.
+Mỗi thư mục `ocr/` và `det/` đánh số notebook theo thứ tự chạy: `01–03` dữ liệu (phân tích, làm sạch, EDA), `04` control setup, `05–06` huấn luyện các mô hình, `07` phân tích lỗi.
 Notebook chạy được ở mọi thư mục con: thư mục gốc dự án được xác định bằng cách tìm `utils/lp_utils.py`.

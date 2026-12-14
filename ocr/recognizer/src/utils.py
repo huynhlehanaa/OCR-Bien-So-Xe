@@ -46,8 +46,9 @@ def resolve_dataset_dir(override=None, name=DATASET_NAME):
 SPLITS = ("train_sub", "val_sub", "test")
 # Cách chia do nhóm chốt, nằm sẵn trong dataset: labels/train_sub.txt, val_sub.txt, test.txt
 # (StratifiedGroupKFold theo biển số, phân tầng theo type - xem lp_ocr_dataset_vi_clean/README.md).
-# Nhãn bổ sung không có trong dataset: số dòng (1/2) gán tay cho tập test, dùng tính 2-Line EM.
-LINES_FILE = Path(__file__).resolve().parents[1] / "annotations" / "test_lines.csv"
+# Nhãn bổ sung không có trong dataset: số dòng (1/2) gán tay, dùng tính 2-Line EM & phân tích lỗi theo số dòng.
+# annotations/test_lines.csv (1.302 ảnh test) · annotations/val_sub_lines.csv (746 ảnh val_sub)
+LINES_DIR = Path(__file__).resolve().parents[1] / "annotations"
 
 
 def _split_files(ds_dir):
@@ -109,13 +110,13 @@ def verify_split(ds_dir):
     return checks
 
 
-def load_line_labels(path=LINES_FILE):
-    """Số dòng gán tay (chỉ dùng để tính 2-Line EM): {đường_dẫn: 1 | 2}. Rỗng nếu chưa có file."""
-    f = Path(path)
-    if not f.exists():
-        return {}
-    with open(f, encoding="utf-8") as fh:
-        return {r["path"]: int(r["lines"]) for r in csv.DictReader(fh)}
+def load_line_labels(lines_dir=LINES_DIR):
+    """Số dòng gán tay từ mọi file annotations/*_lines.csv: {đường_dẫn: 1 | 2}. Ảnh không có nhãn → không có khoá."""
+    out = {}
+    for f in sorted(Path(lines_dir).glob("*_lines.csv")):
+        with open(f, encoding="utf-8") as fh:
+            out.update({r["path"]: int(r["lines"]) for r in csv.DictReader(fh)})
+    return out
 
 
 def _deep_merge(a, b):

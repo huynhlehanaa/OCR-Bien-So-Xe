@@ -71,7 +71,8 @@ def _better(a, b, key):
 
 def train_one(cfg, seed, ds_dir, out_dir, device=None, epochs=None, workers=None, log=print,
               epoch_callback=None, save_checkpoints=True, log_every=5):
-    """Huấn luyện 1 mô hình với 1 seed. Ghi vào out_dir: results.csv, summary.json (+ best.pt, last.pt nếu save_checkpoints).
+    """Huấn luyện 1 mô hình với 1 seed. Ghi vào out_dir: results.csv, summary.json (+ best.pt nếu save_checkpoints;
+    chỉ lưu best.pt - checkpoint duy nhất được dùng, giữ output Kaggle nhỏ để tải về được).
     epoch_callback(epoch, kpi_val_sub, best) được gọi sau mỗi epoch - HPO dùng để báo điểm & cắt sớm (raise để dừng)."""
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -138,12 +139,10 @@ def train_one(cfg, seed, ds_dir, out_dir, device=None, epochs=None, workers=None
                    **{k: kpi[k] for k in fields if k in kpi})
         with open(csv_path, "a", newline="", encoding="utf-8") as f:
             csv.writer(f).writerow([f"{row[k]:.6g}" if isinstance(row[k], float) else row[k] for k in fields])
-        state = dict(model=eval_model.state_dict(), cfg=cfg, seed=seed, epoch=ep, kpi=kpi, charset=charset.chars)
-        if save_checkpoints:
-            torch.save(state, out_dir / "last.pt")
         if _better(kpi, best, tr["select_metric"]):
             best = dict(kpi, epoch=ep)
             if save_checkpoints:
+                state = dict(model=eval_model.state_dict(), cfg=cfg, seed=seed, epoch=ep, kpi=kpi, charset=charset.chars)
                 torch.save(state, out_dir / "best.pt")
         if epoch_callback is not None:
             epoch_callback(ep, kpi, best)
@@ -158,7 +157,7 @@ def train_one(cfg, seed, ds_dir, out_dir, device=None, epochs=None, workers=None
 
 
 def load_checkpoint(path, device=None):
-    """best.pt / last.pt → (model ở chế độ eval, cfg, charset, state)."""
+    """best.pt → (model ở chế độ eval, cfg, charset, state)."""
     device = device or torch.device("cuda" if torch.cuda.is_available() else "cpu")
     state = torch.load(path, map_location=device, weights_only=False)
     cfg, charset = state["cfg"], Charset(state["charset"])

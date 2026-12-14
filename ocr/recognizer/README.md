@@ -18,7 +18,8 @@ ocr/recognizer/
 │   ├── resattn_cbam.yaml    # Mô hình 2: experiment + model
 │   └── resnet_noattn.yaml   # thí nghiệm tách thành phần của Mô hình 2 (chỉ Residual, không attention)
 ├── annotations/             # nhãn bổ sung KHÔNG có trong dataset
-│   └── test_lines.csv       # số dòng (1/2) gán tay cho 1.302 ảnh test, dùng để tính 2-Line EM
+│   ├── test_lines.csv       # số dòng (1/2) gán tay cho 1.302 ảnh test → 2-Line EM
+│   └── val_sub_lines.csv    # số dòng (1/2) gán tay cho 746 ảnh val_sub → phân tích lỗi khi phát triển
 ├── src/
 │   ├── utils.py             # tìm dataset, đọc config, đọc & kiểm tra split, khoá SHA-256, seed
 │   ├── charset.py           # 36 ký tự + CTC blank, giải mã greedy
@@ -71,6 +72,7 @@ Không gian tìm kiếm **chung** cho mọi mô hình nằm trong `base.yaml →
 1. Đưa `lp_ocr_dataset_vi_clean/` lên Kaggle thành một Dataset (~30 MB).
 2. Import notebook `ocr/05_…` hoặc `ocr/06_…`. Notebook đã đóng gói sẵn `src/`, `configs/`, `annotations/` và dataset kèm split của nhóm, không cần upload mã riêng.
 3. Gắn Dataset, chọn **GPU T4**, rồi **Save & Run All (Commit)**.
+4. Phân tích lỗi (`ocr/07`): Import notebook → **Add Input → Notebook Output** của lần chạy 05/06 → Save & Run All (không cần GPU). Không cần tải checkpoint (~100 MB) về máy; chỉ tải kết quả nhỏ trong `/kaggle/working/error_analysis/`.
 
 Khi chạy trên máy Windows: nếu môi trường trộn NumPy của Anaconda với PyTorch cài bằng pip và DataLoader báo `libiomp5md.dll already initialized`, hãy đặt `workers = 0`.
 
@@ -93,3 +95,15 @@ Khi chạy trên máy Windows: nếu môi trường trộn NumPy của Anaconda 
 - EMA khởi động bằng 5% tổng số bước (`training.ema_warmup_ratio`), nên decay đạt giá trị cấu hình từ khoảng giữa quá trình huấn luyện.
 - Thư mục kết quả có dạng `<EXP>__<mã config>`: đổi config thì tự tạo thư mục mới, không tiếp tục nhầm study của lần chạy trước.
 - **Chuyển sang split chung của nhóm** (`lp_ocr_dataset_vi_clean/labels/train_sub|val_sub|test.txt`, 4.220 / 746 / 1.302) thay cho split md5 riêng (4.218 / 748). Tập test không đổi; train_sub/val_sub khác nên **kết quả lần 1 (val_sub cũ) không so trực tiếp được với lần 2**.
+
+**Kết quả lần 2** (commit `52fe0fe`, Kaggle T4):
+- HPO: 30 lần thử, 3,1 giờ (24 hoàn tất, 6 cắt sớm). Lần thử tốt nhất #18 đạt **54,0%** Strict EM val_sub sau 50 epoch (lần 1: 40,2%): lr 7,9e-4 · wd 4,4e-3 · batch 32 · warmup 5 · EMA 0,999 · strength 0,68 · p_apply 0,23 · dropout 0,18.
+- Huấn luyện cuối, 3 seed × 100 epoch, **val_sub**: Strict EM **60,72 ± 1,33%** · No-Space EM 60,72 ± 1,33% · CER **9,37 ± 0,40%** · 1-NED 90,56 ± 0,37%. Chưa chấm test.
+- Nhận xét:
+  1. Mức tăng cường tối ưu nằm **giữa** khoảng tìm kiếm mới; learning rate thành siêu tham số quan trọng nhất (fANOVA 0,74).
+  2. `batch_size = 32` và `warmup_epochs = 5` đều ở biên lựa chọn: batch 64/128 cho quá ít bước cập nhật trong 50 epoch, chưa thoát giai đoạn CTC đứng yên (khoảng 15 epoch đầu).
+  3. HPO tốt hơn rõ ở 50 epoch nhưng sau 100 epoch kết quả vẫn quanh 60%, loss train ≈ 0,03: **siêu tham số không còn là điểm nghẽn**. Bước tiếp theo là phân tích lỗi trên val_sub (`ocr/07`) trước khi đổi mô hình.
+
+### Chuẩn bị phân tích lỗi
+- Gán tay số dòng cho 746 ảnh val_sub (`annotations/val_sub_lines.csv`: 493 biển 2 dòng, 253 biển 1 dòng; ngưỡng tỉ lệ khung 2,2 gán sai 78 ảnh), để tách lỗi theo biển 1/2 dòng ngay khi phát triển mà không đụng tới test.
+- Chỉ lưu `best.pt` (bỏ `last.pt` không dùng tới): output Kaggle nhẹ đi một nửa.
