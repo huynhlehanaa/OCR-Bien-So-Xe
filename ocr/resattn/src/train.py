@@ -9,10 +9,11 @@ from pathlib import Path
 
 import torch
 import torch.nn as nn
-from torch.utils.data import DataLoader, WeightedRandomSampler
+from torch.utils.data import DataLoader
 
 from .charset import Charset
-from .dataset import PlateOCRDataset, ctc_collate, rare_char_weights, worker_init_fn
+from .dataset import PlateOCRDataset, ctc_collate, worker_init_fn
+from .preprocess import rare_char_sampler
 from .metrics import benchmark_latency, count_params, evaluate
 from .models import build_model
 from .utils import save_json, seed_everything, split_sha256, verify_split
@@ -43,16 +44,14 @@ def _loader_kw(nw):
     return dict(num_workers=nw, collate_fn=ctc_collate, pin_memory=torch.cuda.is_available(), persistent_workers=nw > 0)
 
 
-def build_loaders(cfg, ds_dir, charset, workers=None):
+def build_loaders(cfg, ds_dir, charset, workers=None, seed=42):
     tr = cfg["training"]
     nw = tr["workers"] if workers is None else workers
     train_ds = PlateOCRDataset(ds_dir, "train_sub", cfg, charset, train=True)
     val_ds = PlateOCRDataset(ds_dir, "val_sub", cfg, charset, train=False)
     kw = _loader_kw(nw)
-    power = float(tr.get("rare_char_power", 0.0))
-    if power > 0:   # lấy mẫu có hoàn lại theo trọng số chữ cái hiếm; số mẫu / epoch giữ bằng kích thước train_sub
-        w = rare_char_weights(train_ds.labels, power)
-        order = dict(sampler=WeightedRandomSampler(torch.as_tensor(w), num_samples=len(w), replacement=True))
+    if tr.get("rare_sampler", False):   # bộ lấy mẫu ký tự hiếm của Mô hình 1 (có hoàn lại, số mẫu/epoch = |train_sub|)
+        order = dict(sampler=rare_char_sampler(train_ds.labels, tr["rare_sampler_max_weight"], seed))
     else:
         order = dict(shuffle=True)
     train_dl = DataLoader(train_ds, batch_size=tr["batch_size"], drop_last=True,
@@ -89,7 +88,7 @@ def train_one(cfg, seed, ds_dir, out_dir, device=None, epochs=None, workers=None
     tr, inp = cfg["training"], cfg["input"]
     epochs = epochs or tr["epochs"]
     charset = Charset(cfg["data"]["charset"])
-    train_dl, val_dl = build_loaders(cfg, ds_dir, charset, workers)
+    train_dl, val_dl = build_loaders(cfg, ds_dir, charset, workers, seed)
 
     model = build_model(cfg["model"], charset.num_classes, inp).to(device)
     steps_per_epoch, total = len(train_dl), epochs * len(train_dl)

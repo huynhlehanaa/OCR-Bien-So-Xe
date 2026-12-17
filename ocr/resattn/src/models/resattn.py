@@ -1,15 +1,16 @@
 """MÔ HÌNH 2 (CẢI TIẾN) — Custom ResNet-Attention + BiLSTM/BiGRU/Transformer + CTC (PyTorch thuần, không pretrained).
 
-Khối nắn ảnh (tuỳ chọn, `stn: homography`): dự đoán 4 góc biển → nắn phối cảnh về C×64×128 (xem stn.py).
+Khối nắn ảnh (tuỳ chọn, `stn: homography`): dự đoán 4 góc biển → nắn phối cảnh về C×H×W (xem stn.py).
 
-Backbone (đầu vào C×64×128, ảnh nguyên - không cắt biển 2 dòng):
-    stem    Conv3×3(C→32) BN ReLU                                   → 32 × 64 × 128
-    stage1  1 block (32→64,   stride 2×2)                           → 64 × 32 × 64
-    stage2  2 block (64→128,  stride 2×2)                           → 128 × 16 × 32
-    stage3  2 block (128→256, stride 2×1)  giữ chiều ngang          → 256 × 8 × 32
-    stage4  2 block (256→256, stride 2×1)                           → 256 × 4 × 32
-    collapse Conv(2×1, stride 2×1) BN ReLU                           → 256 × 2 × 32  (2 hàng)
-    unfold_rows: hàng trên rồi hàng dưới                             → chuỗi T = 64
+Backbone (lần 4: đầu vào C×48×192 do tiền xử lý của Mô hình 1 tạo ra - biển 2 dòng đã cắt ghép thành 1 dải, rows = 1):
+    stem    Conv3×3(C→32) BN ReLU                                   → 32 × 48 × 192
+    stage1  1 block (32→64,   stride 2×2)                           → 64 × 24 × 96
+    stage2  2 block (64→128,  stride 2×2)                           → 128 × 12 × 48
+    stage3  2 block (128→256, stride 2×1)  giữ chiều ngang          → 256 × 6 × 48
+    stage4  2 block (256→256, stride 2×1)                           → 256 × 3 × 48
+    collapse Conv(3×1, stride 3×1) BN ReLU                           → 256 × 1 × 48  (`rows` hàng)
+    unfold_rows                                                      → chuỗi T = rows × W/4 = 48
+(Lần 1–3: đầu vào 64×128 nguyên ảnh, rows = 2 → hàng trên rồi hàng dưới, T = 64.)
 Mỗi block: Conv3×3 BN ReLU Conv3×3 BN → [Attention SE | CBAM] → (+ skip nếu residual) → ReLU
 Đầu chuỗi: BiLSTM 2 tầng (mặc định) | BiGRU | Transformer-Encoder.
 

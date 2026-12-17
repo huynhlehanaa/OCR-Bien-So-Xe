@@ -1,11 +1,14 @@
 # ==============================================================================
-# MÔ HÌNH 2 — STN + ResNet + CBAM + BiLSTM + CTC, PyTorch thuần, train từ đầu (pretrained = False)
-# Đọc biển 1 và 2 dòng KHÔNG cắt ảnh: backbone gộp chiều cao còn 2 hàng, nối hàng trên + hàng dưới thành chuỗi CTC.
-# Thống nhất với nhóm: split (lp_ocr_dataset_vi_clean/labels) và 6 KPI đánh giá. Phần còn lại là thiết kế riêng.
+# MÔ HÌNH 2 — ResNet + CBAM + BiLSTM + CTC, PyTorch thuần, train từ đầu (pretrained = False)
+# Lần 4: SO SÁNH CÔNG BẰNG VỚI MÔ HÌNH 1 (CRNN baseline, ocr/crnn_baseline/)
+#   Giống hệt Mô hình 1 (import chung mã ocr/crnn_baseline/dataset.py, xem src/preprocess.py):
+#     tiền xử lý (cắt ghép biển 2 dòng, 48×192) · tăng cường · lấy mẫu lại ký tự hiếm · 120 epoch
+#   Khác Mô hình 1: kiến trúc (ResNet + CBAM thay CNN thường) và siêu tham số dò riêng bằng HPO.
+# Thống nhất với nhóm: split (lp_ocr_dataset_vi_clean/labels) và 6 KPI đánh giá.
 # ==============================================================================
 experiment:
-  name: resattn_cbam_stn_bilstm_scratch
-  description: "STN nắn ảnh + ResNet (skip connection) + CBAM attention + BiLSTM 2 tầng + CTC, PyTorch thuần, pretrained=False"
+  name: resattn_cbam_bilstm_m1pipe
+  description: "ResNet (skip connection) + CBAM attention + BiLSTM 2 tầng + CTC, PyTorch thuần, pretrained=False; dữ liệu xử lý giống hệt Mô hình 1"
 
 model:
   name: resattn
@@ -19,11 +22,11 @@ model:
   depths: [1, 2, 2, 2]
   stem: 32
   dropout: 0.1
-  # Khối nắn ảnh (lần 3): mạng nhỏ dự đoán 4 góc biển rồi nắn phối cảnh về khung chữ nhật TRƯỚC khi đọc.
-  # Khởi tạo = đồng nhất (4 góc = 4 góc ảnh), nên lúc đầu không làm hỏng ảnh. Lý do: biển nghiêng đọc đúng 37%.
-  stn: homography            # none | homography
-  stn_max_shift: 0.5         # mỗi góc dịch tối đa 0,5 (toạ độ chuẩn hoá [-1, 1] → 25% cạnh)
-  stn_lr_scale: 0.1          # lr của khối nắn = 0,1 × lr chung (thường dùng để STN học ổn định)
+  # Khối nắn ảnh (lần 3) TẮT: đầu vào giờ là 2 nửa biển đã cắt rời và ghép ngang, một phép chiếu phối cảnh duy nhất
+  # trên cả dải ghép không còn ý nghĩa hình học. Bật lại để thử: configs/resattn_cbam_stn.yaml.
+  stn: none                  # none | homography
+  stn_max_shift: 0.5
+  stn_lr_scale: 0.1
 
 # 1. Dữ liệu & cách chia — THEO NHÓM, nằm sẵn trong dataset (lp_ocr_dataset_vi_clean/labels/)
 #    train gốc (4,966) ──StratifiedGroupKFold──► train_sub.txt (4,220) : huấn luyện
@@ -35,88 +38,64 @@ model:
 data:
   charset: " 0123456789ABCDEFGHIJKLMNPQRSTUVXYZĐ"   # 36 ký tự (có khoảng trắng); lớp 0 = CTC blank
 
-# 2. Tiền xử lý (giống hệt khi train, val, test và khi ghép sau YOLO)
-#    KHÔNG cắt biển 2 dòng: ảnh resize nguyên về H×W; mô hình gộp chiều cao còn `rows` hàng rồi nối
-#    hàng trên + hàng dưới thành 1 chuỗi (T = rows × W/4 = 64) cho CTC → tự đọc được cả 1 dòng lẫn 2 dòng.
+# 2. Tiền xử lý — GIỐNG HỆT MÔ HÌNH 1 (preprocess_plate): giá trị bằng ocr/crnn_baseline/config.py
+#    Biển có w/h < 2.2 → cắt nửa trên / nửa dưới (chồng lấn 5%) → ghép ngang thành 1 dải → resize 48×192,
+#    chuẩn hoá [-1, 1]. Backbone gộp chiều cao còn 1 hàng → chuỗi T = 192/4 = 48 bước cho CTC (như CRNN).
 input:
-  height: 64
-  width: 128
+  height: 48
+  width: 192
   channels: 3
-  rows: 2
-  normalize_mean: 0.5
-  normalize_std: 0.5
+  rows: 1
+  two_line_aspect_th: 2.2
+  two_line_overlap: 0.05
 
-# 3. Tăng cường dữ liệu (chỉ khi train) — mô phỏng ảnh do YOLO cắt ra lúc chạy thật
-#    Lần 3: tách 2 nhóm, mỗi nhóm một xác suất riêng (dò bởi HPO). Bản cũ chỉ xoay ≤ ~5° trên ~23% ảnh,
-#    trong khi biển nghiêng thật tới 15–30° → nhóm hình học tăng lên ±20° và có xác suất riêng.
+# 3. Tăng cường dữ liệu — GIỐNG HỆT MÔ HÌNH 1 (augment_plate), chỉ khi train, áp dụng trên ảnh gốc trước khi cắt ghép:
+#    xoay ±4° (p 0.55) · thu nhỏ-phóng lại 0.45–0.85 (p 0.45) hoặc mờ Gaussian (p 0.25) · nén JPEG q 40–85 (p 0.25)
+#    · sáng/tương phản (p 0.65) · nhiễu Gaussian (p 0.30). Cố định, không dò bằng HPO.
 augment:
   enabled: true
-  # A. Hình học: box lệch, xoay, phối cảnh (khung được nới rộng, không cắt mất ký tự)
-  p_geom: 0.5                       # xác suất áp dụng nhóm hình học (dò bởi HPO)
-  bbox_jitter: 0.12                 # mỗi cạnh nới tới 12% / co tới 6% (34% box YOLO lệch vị trí IoU 0.5–0.85)
-  rotate_deg: 20.0                  # xoay ngẫu nhiên ±20°
-  perspective: 0.10                 # lệch mỗi góc tối đa 10% kích thước
-  # B. Chất lượng ảnh: thu nhỏ, mờ, sáng/tối, nhiễu
-  p_photo: 0.3                      # xác suất áp dụng nhóm chất lượng ảnh (dò bởi HPO)
-  strength: 1.0                     # nhân độ lớn và xác suất từng phép trong nhóm B (dò bởi HPO)
-  p_downscale: 0.3                  # thu nhỏ rồi phóng lại (ảnh xa/mờ)
-  downscale_range: [0.45, 0.9]
-  p_blur: 0.2
-  brightness: 0.25
-  contrast: 0.25
-  p_noise: 0.2
-  noise_std: 8.0
 
 # 4. Huấn luyện — train trên train_sub, chọn best.pt trên val_sub.
-#    lr, weight_decay, batch_size, warmup_epochs, ema_decay là GIÁ TRỊ MẶC ĐỊNH: dò lại bằng HPO (mục 5)
+#    lr, weight_decay, batch_size, warmup_epochs, dropout là GIÁ TRỊ MẶC ĐỊNH: dò lại bằng HPO (mục 5)
 training:
   seeds: [42, 123, 2026]            # 3 seed → báo cáo mean ± std
-  epochs: 100
+  epochs: 120                       # = Mô hình 1
   batch_size: 64
   optimizer: adamw
   lr: 0.001
   weight_decay: 0.0001
-  warmup_epochs: 3
+  warmup_epochs: 5
   lr_min_ratio: 0.01                # cosine về lr × 0.01
   grad_clip_norm: 5.0
   amp: true
   ema: true
   ema_decay: 0.999
-  ema_warmup_ratio: 0.05            # khởi động EMA = 5% tổng số bước (decay đạt giá trị cấu hình ở ~nửa quá trình)
-  rare_char_power: 0.0              # lấy mẫu lại ảnh có chữ cái hiếm: trọng số = min(10, trung vị tần suất chữ / tần suất chữ hiếm nhất)^power
-                                    # (0 = lấy đều như cũ; U, X, Y, Z, R chỉ 15–39 lần trong train_sub)
+  ema_warmup_ratio: 0.05            # khởi động EMA = 5% tổng số bước
+  rare_sampler: true                # lấy mẫu lại ảnh có ký tự hiếm — GIỐNG HỆT MÔ HÌNH 1 (build_rare_char_sampler)
+  rare_sampler_max_weight: 4.0      # trọng số = (trung vị tần suất ký tự / tần suất ký tự hiếm nhất)^0.35, chặn ở 4
   workers: 4
   select_metric: strict_em          # chọn best.pt theo Strict EM trên val_sub (hoà → CER thấp hơn)
 
-# 5. Dò siêu tham số (HPO)
+# 5. Dò siêu tham số (HPO) — chỉ các siêu tham số huấn luyện/mô hình; dữ liệu đã cố định theo Mô hình 1
 #    Mỗi lần thử: huấn luyện trên train_sub, chấm val_sub (KHÔNG bao giờ dùng test).
-#    Lần 2 (sau lần dò đầu, val_sub Strict EM 62.6%):
-#      - 10 lần thử tốt nhất đều nằm sát CẬN DƯỚI của strength (0.5–1.5) và p_apply (0.5–0.95)
-#        → mở rộng khoảng xuống 0 (0 = không tăng cường)
-#      - CTC đứng yên ~18–20 epoch đầu, pruner bắt đầu cắt đúng epoch 20 → 14/30 lần thử < 3% → dời sang epoch 35
-#      - EMA khởi động 2.000 bước cố định khiến ema_decay gần như vô tác dụng → sửa thành 5% tổng số bước
-#    Lần 3 (sau lần 2: batch 32 và warmup 5 tốt nhất, cùng nằm ở biên; ema_decay 0.999 luôn thắng):
-#      - batch {16, 32, 64}, warmup {3, 5, 8}; cố định ema_decay = 0.999
-#      - thêm p_geom, p_photo (thay p_apply), rare_char_power
+#    Lần 2: mở rộng khoảng tăng cường xuống 0; pruner dời sang epoch 35 (CTC đứng yên ~18–20 epoch đầu); EMA tau = 5% số bước.
+#    Lần 3: batch {16, 32, 64}, warmup {3, 5, 8}; cố định ema_decay = 0.999.
+#    Lần 4: bỏ p_geom, p_photo, strength, rare_char_power khỏi không gian dò (dữ liệu dùng chung với Mô hình 1).
 hpo:
   n_trials: 30
-  epochs_per_trial: 50              # mỗi lần thử train ngắn hơn bản cuối (100 epoch)
+  epochs_per_trial: 50              # mỗi lần thử train ngắn hơn bản cuối (120 epoch)
   seed: 42                          # seed huấn luyện mỗi lần thử + seed của bộ lấy mẫu TPE
   sampler: tpe                      # Optuna TPE (Bayesian), n_startup_trials lấy ngẫu nhiên trước
   n_startup_trials: 8
   pruner:                           # cắt sớm lần thử kém hơn trung vị các lần trước ở cùng epoch
     n_startup_trials: 6
-    n_warmup_epochs: 35             # CTC đứng yên ~18–20 epoch đầu (đo trên T4) → chỉ cắt sau khi đã thoát giai đoạn này
+    n_warmup_epochs: 35
   objective: strict_em              # tối đa Strict EM tốt nhất trên val_sub (hoà → CER thấp hơn)
   space:
     training.lr:            {type: float, low: 0.0003, high: 0.003, log: true}
     training.weight_decay:  {type: float, low: 0.00001, high: 0.01, log: true}
     training.batch_size:    {type: categorical, choices: [16, 32, 64]}
     training.warmup_epochs: {type: categorical, choices: [3, 5, 8]}
-    training.rare_char_power: {type: float, low: 0.0, high: 1.0}
-    augment.p_geom:         {type: float, low: 0.0, high: 0.9}
-    augment.p_photo:        {type: float, low: 0.0, high: 0.8}
-    augment.strength:       {type: float, low: 0.0, high: 1.0}
     model.dropout:          {type: float, low: 0.0, high: 0.3}
 
 # 6. Đánh giá — 6 KPI theo thống nhất của nhóm (src/metrics.py), chấm trên test 1 lần cuối

@@ -1,21 +1,22 @@
-# Mô hình 2: STN + ResNet + CBAM + BiLSTM + CTC (OCR biển số)
+# Mô hình 2: ResNet + CBAM + BiLSTM + CTC (OCR biển số)
 
 Mô hình OCR **viết từ đầu bằng PyTorch thuần** (`pretrained = False`), huấn luyện trên `lp_ocr_dataset_vi_clean/`.
 
 - **Thống nhất với nhóm:** cách chia dữ liệu (`lp_ocr_dataset_vi_clean/labels/train_sub|val_sub|test.txt`) và **6 KPI đánh giá** (`src/metrics.py`).
-- **Thiết kế riêng của Mô hình 2:** tiền xử lý, tăng cường, kiến trúc, lịch huấn luyện, dò siêu tham số (mọi thứ trong `configs/`).
+- **Giống hệt Mô hình 1 (từ lần 4, để so sánh công bằng):** tiền xử lý, tăng cường, lấy mẫu ký tự hiếm, 120 epoch (dùng chung mã `ocr/crnn_baseline/dataset.py`).
+- **Thiết kế riêng của Mô hình 2:** kiến trúc, lịch huấn luyện (EMA, warmup/cosine theo bước), dò siêu tham số (`configs/`).
 
 | Notebook | Nội dung |
 |---|---|
-| `ocr/04_resattn_scratch.ipynb` | A · dò siêu tham số → B · huấn luyện cuối 3 seed → C · chấm test 1 lần cuối (Kaggle T4) |
-| `ocr/05_resattn_error_analysis.ipynb` | phân tích lỗi: theo số dòng, loại biển, độ phân giải, dạng & vị trí lỗi, ma trận nhầm lẫn, ảnh nghi nhãn sai |
+| `ocr/05_resattn_scratch.ipynb` | A · dò siêu tham số → B · huấn luyện cuối 3 seed → C · chấm test 1 lần cuối (Kaggle T4) |
+| `ocr/06_resattn_error_analysis.ipynb` | phân tích lỗi: theo số dòng, loại biển, độ phân giải, dạng & vị trí lỗi, ma trận nhầm lẫn, ảnh nghi nhãn sai |
 
 ## Cấu trúc
 ```text
 ocr/resattn/
 ├── configs/
 │   ├── resattn_cbam.yaml        # config đầy đủ: dữ liệu, đầu vào, tăng cường, kiến trúc, huấn luyện, HPO, đánh giá
-│   ├── resattn_cbam_nostn.yaml  # ablation: `extends: resattn_cbam.yaml`, bỏ STN (model.stn = none)
+│   ├── resattn_cbam_stn.yaml    # ablation: `extends: resattn_cbam.yaml`, bật STN (model.stn = homography)
 │   └── resnet_noattn.yaml       # ablation: `extends: resattn_cbam.yaml`, bỏ CBAM (model.attention = none)
 ├── annotations/             # nhãn bổ sung KHÔNG có trong dataset
 │   ├── test_lines.csv       # số dòng (1/2) gán tay cho 1.302 ảnh test → 2-Line EM
@@ -23,8 +24,8 @@ ocr/resattn/
 ├── src/
 │   ├── utils.py             # tìm dataset, đọc config, đọc & kiểm tra split của nhóm, seed
 │   ├── charset.py           # 36 ký tự + CTC blank, giải mã greedy
-│   ├── preprocess.py        # resize 64×128 + tăng cường: nhóm hình học (p_geom) & chất lượng ảnh (p_photo)
-│   ├── dataset.py           # Dataset PyTorch (nạp ảnh vào RAM), trọng số lấy mẫu chữ cái hiếm, collate CTC
+│   ├── preprocess.py        # import tiền xử lý, tăng cường, bộ lấy mẫu ký tự hiếm của Mô hình 1 (ocr/crnn_baseline)
+│   ├── dataset.py           # Dataset PyTorch (nạp ảnh vào RAM), collate CTC
 │   ├── metrics.py           # 6 KPI của nhóm + đo số tham số & độ trễ + căn chỉnh lỗi (edit_ops)
 │   ├── train.py             # train_one(): vòng huấn luyện · evaluate_checkpoint(): chấm 1 checkpoint
 │   ├── hpo.py               # dò siêu tham số bằng Optuna
@@ -44,28 +45,37 @@ val gốc (1.302)   ────────────────────
 ```
 Mỗi lần huấn luyện đều chạy `verify_split()`: train_sub ∪ val_sub = train, test = val, không biển số nào nằm ở hai tập, mọi ảnh tồn tại. SHA-256 của 3 file split được ghi vào `summary.json` để biết kết quả chạy trên phiên bản split nào.
 
+## Dữ liệu vào mô hình: dùng chung mã với Mô hình 1 (từ lần 4)
+Để so sánh công bằng với Mô hình 1 (CRNN baseline), `src/preprocess.py` **import trực tiếp** pipeline của Mô hình 1 (`ocr/crnn_baseline/dataset.py`), không chép lại, nên hai mô hình chỉ khác phần kiến trúc:
+
+| Phần | Giống hệt Mô hình 1 |
+|---|---|
+| Tiền xử lý (`preprocess_plate`) | biển có w/h < 2,2 → cắt nửa trên/dưới (chồng lấn 5%) → ghép ngang 1 dải → 48×192, chuẩn hoá [-1, 1] |
+| Tăng cường (`augment_plate`) | xoay ±4° · thu nhỏ-phóng lại hoặc mờ · nén JPEG · sáng/tương phản · nhiễu; cố định, không dò |
+| Lấy mẫu ký tự hiếm (`build_rare_char_sampler`) | trọng số (trung vị tần suất / tần suất ký tự hiếm nhất)^0,35, chặn ở 4 |
+| Số epoch bản cuối | 120 |
+
+Đã kiểm tra: tensor đầu vào của 746 ảnh val_sub, ảnh tăng cường (cùng bộ sinh ngẫu nhiên) và trọng số lấy mẫu **trùng khớp tuyệt đối** với Mô hình 1.
+
 ## Kiến trúc
 ```
-ảnh 3×64×128 ─► STN: mạng nhỏ dự đoán 4 góc biển → nắn phối cảnh về 3×64×128   (0,51M tham số)
-             ─► ResNet + CBAM: 64×128 → 256 × 2 hàng × 32                      (backbone)
-             ─► nối hàng trên + hàng dưới → chuỗi T = 64 ─► BiLSTM 2 tầng ─► CTC (37 lớp)
+ảnh 3×48×192 (biển 2 dòng đã cắt ghép) ─► ResNet + CBAM: 48×192 → 256 × 1 hàng × 48   (backbone)
+                                       ─► chuỗi T = 48 ─► BiLSTM 2 tầng ─► CTC (37 lớp)
 ```
-Tổng 8,44M tham số. STN khởi tạo bằng phép đồng nhất (giữ nguyên ảnh) và học cùng mô hình với lr × 0,1, không cần nhãn góc.
+Tổng 8,00M tham số (Mô hình 1: 8,46M). Khối nắn ảnh STN (lần 3, `stn.py`) tắt mặc định vì đầu vào là 2 nửa biển ghép lại; bật lại bằng `configs/resattn_cbam_stn.yaml`. Lần 1–3 dùng đầu vào 64×128 nguyên ảnh, backbone gộp còn 2 hàng rồi nối hàng trên + hàng dưới (`input.rows: 2`, vẫn hỗ trợ).
 
-## Đọc biển 2 dòng không cắt ảnh
 ```python
-forward(x: Tensor[B, 3, 64, 128]) -> logits: Tensor[T=64, B, 37]      # chưa softmax, lớp 0 = blank
+forward(x: Tensor[B, 3, 48, 192]) -> logits: Tensor[T=48, B, 37]      # chưa softmax, lớp 0 = blank
 ```
-Backbone giảm chiều cao 64 → **2 hàng** và chiều ngang 128 → 32, rồi `unfold_rows()` nối hàng trên với hàng dưới thành chuỗi 64 bước cho CTC. Biển 2 dòng: hàng trên đọc dòng trên, hàng dưới đọc dòng dưới; biển 1 dòng: mô hình tự học phát ký tự ở một hàng. Không cần biết trước số dòng (tỉ lệ khung ảnh xác định sai số dòng ở 10,9% ảnh test).
 
 ## Quy trình: dò siêu tham số → huấn luyện cuối → chấm test
 | Giai đoạn | Nội dung | Dữ liệu |
 |---|---|---|
 | A · HPO | Optuna TPE, **30 lần thử × 50 epoch**, cắt sớm (MedianPruner, từ epoch 35), seed 42 | train_sub → val_sub |
-| B · Huấn luyện cuối | bộ siêu tham số tốt nhất × **3 seed × 100 epoch** | train_sub, chọn best.pt trên val_sub |
+| B · Huấn luyện cuối | bộ siêu tham số tốt nhất × **3 seed × 120 epoch** | train_sub, chọn best.pt trên val_sub |
 | C · Chấm test | **1 lần duy nhất**, sau khi chốt mô hình | test |
 
-Không gian tìm kiếm (`hpo.space`): `lr`, `weight_decay`, `batch_size`, `warmup_epochs`, `rare_char_power`, `augment.p_geom`, `augment.p_photo`, `augment.strength`, `model.dropout`. HPO lưu tiến độ vào `hpo/study.db`, bị ngắt thì chạy lại sẽ tiếp tục. Thư mục kết quả có dạng `<EXP>__<mã config>`: đổi config thì tự sang thư mục mới.
+Không gian tìm kiếm (`hpo.space`): `lr`, `weight_decay`, `batch_size`, `warmup_epochs`, `model.dropout`. HPO lưu tiến độ vào `hpo/study.db`, bị ngắt thì chạy lại sẽ tiếp tục. Thư mục kết quả có dạng `<EXP>__<mã config>`: đổi config thì tự sang thư mục mới.
 
 ## 6 KPI (theo thống nhất của nhóm; chấm trên test, mean ± std qua 3 seed)
 **Strict EM (%) · No-Space EM (%) · CER (%) · 1-NED (%) · 2-Line EM (%) · Params (M) / Latency (ms)**
@@ -73,8 +83,8 @@ Không gian tìm kiếm (`hpo.space`): `lr`, `weight_decay`, `batch_size`, `warm
 Định nghĩa chi tiết ở đầu `src/metrics.py`. 2-Line EM dùng **số dòng gán tay** (`annotations/test_lines.csv`: 837 biển 2 dòng, 465 biển 1 dòng). Để so được với mô hình của thành viên khác, cả nhóm cần dùng cùng một nguồn số dòng cho KPI này.
 
 ## Chạy trên Kaggle (`GPU T4`)
-1. Import `ocr/04_resattn_scratch.ipynb` → **GPU T4**, **Internet On** → **Save & Run All**. Notebook tự `git clone` repo (đã gồm dataset và split của nhóm).
-2. Phân tích lỗi: Import `ocr/05_resattn_error_analysis.ipynb` → **Add Input → Notebook Output** của lần chạy 04 → Save & Run All (không cần GPU, không cần tải checkpoint về máy).
+1. Import `ocr/05_resattn_scratch.ipynb` → **GPU T4**, **Internet On** → **Save & Run All**. Notebook tự `git clone` repo (đã gồm dataset, split của nhóm và mã Mô hình 1 dùng chung cho tiền xử lý).
+2. Phân tích lỗi: Import `ocr/06_resattn_error_analysis.ipynb` → **Add Input → Notebook Output** của lần chạy 05 → Save & Run All (không cần GPU, không cần tải checkpoint về máy).
 3. Chấm test lần cuối: Add Input → Notebook Output của lần chạy trước, đặt `RUN_FINAL_TEST = True` → notebook bỏ qua HPO/seed đã xong, chỉ chấm test.
 
 Khi chạy trên máy Windows: nếu DataLoader báo `libiomp5md.dll already initialized` (NumPy của Anaconda trộn PyTorch cài bằng pip), đặt `workers = 0`.
@@ -105,7 +115,7 @@ Khi chạy trên máy Windows: nếu DataLoader báo `libiomp5md.dll already ini
 - Nhận xét:
   1. Mức tăng cường tối ưu nằm **giữa** khoảng tìm kiếm mới; learning rate thành siêu tham số quan trọng nhất (fANOVA 0,74).
   2. `batch_size = 32` và `warmup_epochs = 5` đều ở biên lựa chọn: batch 64/128 cho quá ít bước cập nhật trong 50 epoch, chưa thoát giai đoạn CTC đứng yên (khoảng 15 epoch đầu).
-  3. HPO tốt hơn rõ ở 50 epoch nhưng sau 100 epoch kết quả vẫn quanh 60%, loss train ≈ 0,03: **siêu tham số không còn là điểm nghẽn**. Bước tiếp theo là phân tích lỗi trên val_sub (`ocr/05_resattn_error_analysis`) trước khi đổi mô hình.
+  3. HPO tốt hơn rõ ở 50 epoch nhưng sau 100 epoch kết quả vẫn quanh 60%, loss train ≈ 0,03: **siêu tham số không còn là điểm nghẽn**. Bước tiếp theo là phân tích lỗi trên val_sub (`ocr/06_resattn_error_analysis`) trước khi đổi mô hình.
 
 ### Chuẩn bị phân tích lỗi
 - Gán tay số dòng cho 746 ảnh val_sub (`annotations/val_sub_lines.csv`: 493 biển 2 dòng, 253 biển 1 dòng; ngưỡng tỉ lệ khung 2,2 gán sai 78 ảnh), để tách lỗi theo biển 1/2 dòng ngay khi phát triển mà không đụng tới test.
@@ -130,3 +140,13 @@ Nhóm thống nhất mỗi người tự xây mô hình, chỉ dùng chung split
 - **Lấy mẫu lại chữ cái hiếm** (`training.rare_char_power`): ảnh có chữ hiếm (U, X, Y, Z, R…) được lấy nhiều hơn; power = 1 nâng tỉ lệ các ảnh này từ 3,3% lên 13,4% mỗi epoch.
 - HPO: batch {16, 32, 64}, warmup {3, 5, 8} (lần 2 tốt nhất ở biên 32 / 5); cố định `ema_decay = 0.999`; thêm `p_geom`, `p_photo`, `rare_char_power`.
 - Ablation: `resattn_cbam_nostn.yaml` (bỏ STN) để đo riêng đóng góp của STN.
+- Lần 3 không chạy trên Kaggle: chuyển thẳng sang lần 4.
+
+### Lần 4: so sánh công bằng với Mô hình 1 (CRNN baseline)
+Mô hình 1 đạt Strict EM 68,36% trên val_sub (Mô hình 2 lần 2: 60,72%). Hai mô hình khác nhau ở cả dữ liệu vào lẫn kiến trúc, nên chưa biết khoảng cách đến từ đâu. Lần 4 đưa mọi thứ trước khi ảnh vào mạng về **giống hệt Mô hình 1**, chỉ còn khác kiến trúc:
+- `src/preprocess.py` import trực tiếp `preprocess_plate`, `augment_plate`, `build_rare_char_sampler` từ `ocr/crnn_baseline/dataset.py`. Kiểm tra: tensor 746 ảnh val_sub, ảnh tăng cường (cùng bộ sinh ngẫu nhiên), trọng số lấy mẫu trùng khớp tuyệt đối.
+- Đầu vào 48×192 (biển 2 dòng cắt ghép thành 1 dải), `input.rows: 1` → chuỗi 48 bước như CRNN. 120 epoch.
+- Bỏ khỏi HPO: `p_geom`, `p_photo`, `strength`, `rare_char_power` (dữ liệu đã cố định). Còn dò: lr, weight_decay, batch, warmup, dropout.
+- STN tắt mặc định (đầu vào là 2 nửa biển ghép lại); ablation `resattn_cbam_stn.yaml` bật lại. `resattn_cbam_nostn.yaml` bỏ.
+- Vẫn khác Mô hình 1 ngoài kiến trúc: EMA, lr theo bước, HPO 30 lần thử (Mô hình 1: lưới 6 cấu hình), 3 seed (Mô hình 1: 1 seed), 2-Line EM chấm theo số dòng gán tay (Mô hình 1: theo tỉ lệ khung).
+- Đổi số notebook cho khớp với notebook chia tập của nhóm (`ocr/04_split_train_val.ipynb`): `05_resattn_scratch` (huấn luyện), `06_resattn_error_analysis` (phân tích lỗi).
