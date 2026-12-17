@@ -137,7 +137,35 @@ Nhận xét:
 **Chọn F** làm nền: `seq_init: xavier_orthogonal`, `zero_init_residual: false`, `ema: false`. F cũng là mốc R của notebook 02.
 
 ### 02 · Khảo sát attention
-Chưa có kết quả.
+Commit `277d844`, Tesla T4, 3 seed (42 / 123 / 2026) × 40 epoch, siêu tham số của Mô hình 1, nền là F của notebook 01, chấm trên val_sub.
+
+| Mã | Biến thể | Tham số (M) | Strict EM | CER | 1-NED | Epoch đạt EM ≥ 10% | s/epoch |
+|---|---|---|---|---|---|---|---|
+| R | ResNet + BiLSTM (mốc, = F của notebook 01) | 7,96 | 63,67 ± 0,75 | 9,94 ± 0,14 | 89,88 ± 0,11 | 8,3 | 4,84 |
+| S | ResNet + SE + BiLSTM | 8,00 | 64,97 ± 0,54 | 9,63 ± 0,42 | 90,18 ± 0,42 | 8,0 | 5,18 |
+| C | ResNet + CBAM + BiLSTM | 8,00 | 62,11 ± 1,21 | 10,59 ± 0,22 | 89,27 ± 0,21 | 10,0 | 6,34 |
+| **T** | **ResNet + Transformer encoder 4 lớp** | 7,49 | **66,71 ± 1,02** | **9,10 ± 0,21** | **90,84 ± 0,18** | 7,3 | 5,02 |
+| **L** | **ResNet + BiLSTM + 1 lớp self-attention** | 9,01 | **67,96 ± 0,84** | 9,12 ± 0,32 | 90,73 ± 0,31 | **5,3** | 5,03 |
+
+So sánh theo từng seed (Δ Strict EM, seed 42 / 123 / 2026):
+
+| So sánh | Δ từng seed | Δ trung bình | Kết luận |
+|---|---|---|---|
+| S so với R | +2,6 / +1,3 / 0,0 | +1,3 | không rõ |
+| C so với R | −0,8 / −0,3 / −3,6 | −1,6 | không rõ (chậm hơn 31%) |
+| T so với R | +2,8 / +3,0 / +3,4 | +3,0 | tốt hơn rõ |
+| L so với R | +4,0 / +4,7 / +4,2 | +4,3 | tốt hơn rõ |
+| L so với T | +1,2 / +1,7 / +0,8 | +1,3 | không rõ (L thắng 3/3 nhưng < 2 điểm) |
+| L so với CRNN (A, notebook 01) | +2,3 / +3,2 / +3,6 | +3,0 | tốt hơn (so giữa hai lần chạy) |
+| T so với CRNN (A, notebook 01) | +1,1 / +1,5 / +2,8 | +1,8 | nhỉnh hơn (so giữa hai lần chạy) |
+
+Nhận xét:
+- **Attention trên chuỗi có ích, attention trên kênh thì không:** SE chỉ nhỉnh hơn mốc và không đều giữa các seed; CBAM kém hơn và chậm hơn. Transformer (T) và self-attention sau BiLSTM (L) vượt mốc ở mọi seed.
+- **Vượt CRNN của Mô hình 1:** với cùng siêu tham số và 40 epoch, L hơn CRNN khoảng 3 điểm, T hơn khoảng 1,8 điểm (A rất ổn định, ± 0,15, nên so giữa hai lần chạy vẫn đáng tin).
+- **Nhiễu giữa các lần chạy:** R ở đây và F ở notebook 01 cùng cấu hình (hash `5fa669d6`) nhưng lệch 0,1–0,9 điểm mỗi seed, nên ngưỡng 2 điểm là hợp lý.
+- **L và T bổ sung cho nhau:** L học nhanh nhất, EM cao nhất nhưng nặng nhất (9,01M) và có train loss thấp nhất, nên có thể dễ quá khớp khi chạy 120 epoch. T nhẹ nhất (7,49M), CER tốt nhất, train loss cao nhất mà val vẫn tốt, nên có thể còn dư địa khi chạy dài.
+
+**Chọn L và T** để huấn luyện đầy đủ ở notebook 03: `configs/resnet_bilstm_sa.yaml` (L) và `configs/resnet_transformer.yaml` (T).
 
 ### 03 · Huấn luyện 2 mô hình
 Chưa có kết quả. Mô hình 1 (1 seed): val_sub Strict EM 68,36 · CER 8,17 · 1-NED 91,72; test Strict EM 70,05.
