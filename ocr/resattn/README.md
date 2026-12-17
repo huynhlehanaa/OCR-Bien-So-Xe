@@ -8,12 +8,14 @@ Mô hình OCR **viết từ đầu bằng PyTorch thuần** (`pretrained = False
 
 | Notebook | Nội dung |
 |---|---|
-| `ocr/05_resattn_scratch.ipynb` | A · dò siêu tham số → B · huấn luyện cuối 3 seed → C · chấm test 1 lần cuối (Kaggle T4) |
-| `ocr/06_resattn_error_analysis.ipynb` | phân tích lỗi: theo số dòng, loại biển, độ phân giải, dạng & vị trí lỗi, ma trận nhầm lẫn, ảnh nghi nhãn sai |
+| `01_train_resattn.ipynb` | A · dò siêu tham số → B · huấn luyện cuối 3 seed → C · chấm test 1 lần cuối (Kaggle T4) |
+| `02_error_analysis_resattn.ipynb` | phân tích lỗi: theo số dòng, loại biển, độ phân giải, dạng & vị trí lỗi, ma trận nhầm lẫn, ảnh nghi nhãn sai |
 
 ## Cấu trúc
 ```text
 ocr/resattn/
+├── 01_train_resattn.ipynb            # A · HPO → B · huấn luyện cuối 3 seed → C · chấm test (Kaggle T4)
+├── 02_error_analysis_resattn.ipynb   # phân tích lỗi trên val_sub (hoặc test sau lần chấm cuối)
 ├── configs/
 │   ├── resattn_cbam.yaml        # config đầy đủ: dữ liệu, đầu vào, tăng cường, kiến trúc, huấn luyện, HPO, đánh giá
 │   └── resnet_noattn.yaml       # ablation: `extends: resattn_cbam.yaml`, bỏ CBAM (model.attention = none)
@@ -83,8 +85,8 @@ Không gian tìm kiếm (`hpo.space`): `lr`, `weight_decay`, `batch_size`, `warm
 Định nghĩa chi tiết ở đầu `src/metrics.py`. 2-Line EM dùng **số dòng gán tay** (`annotations/test_lines.csv`: 837 biển 2 dòng, 465 biển 1 dòng). Để so được với mô hình của thành viên khác, cả nhóm cần dùng cùng một nguồn số dòng cho KPI này.
 
 ## Chạy trên Kaggle (`GPU T4`)
-1. Import `ocr/05_resattn_scratch.ipynb` → **GPU T4**, **Internet On** → **Save & Run All**. Notebook tự `git clone` repo (đã gồm dataset, split của nhóm và mã Mô hình 1 dùng chung cho tiền xử lý).
-2. Phân tích lỗi: Import `ocr/06_resattn_error_analysis.ipynb` → **Add Input → Notebook Output** của lần chạy 05 → Save & Run All (không cần GPU, không cần tải checkpoint về máy).
+1. Import `ocr/resattn/01_train_resattn.ipynb` → **GPU T4**, **Internet On** → **Save & Run All**. Notebook tự `git clone` repo (đã gồm dataset, split của nhóm và mã Mô hình 1 dùng chung cho tiền xử lý).
+2. Phân tích lỗi: Import `ocr/resattn/02_error_analysis_resattn.ipynb` → **Add Input → Notebook Output** của lần chạy 01 → Save & Run All (không cần GPU, không cần tải checkpoint về máy).
 3. Chấm test lần cuối: Add Input → Notebook Output của lần chạy trước, đặt `RUN_FINAL_TEST = True` → notebook bỏ qua HPO/seed đã xong, chỉ chấm test.
 
 Khi chạy trên máy Windows: nếu DataLoader báo `libiomp5md.dll already initialized` (NumPy của Anaconda trộn PyTorch cài bằng pip), đặt `workers = 0`.
