@@ -109,7 +109,32 @@ Khi chạy trên máy Windows: nếu DataLoader báo `libiomp5md.dll already ini
 ## Kết quả
 
 ### 01 · Khảo sát cấu hình
-Chưa có kết quả.
+Commit `dc90368`, Tesla T4, 3 seed (42 / 123 / 2026) × 40 epoch, siêu tham số của Mô hình 1, chấm trên val_sub.
+
+| Mã | Biến thể | Tham số (M) | Strict EM | CER | 1-NED | Epoch đạt EM ≥ 10% |
+|---|---|---|---|---|---|---|
+| A | CRNN của Mô hình 1 (tham chiếu) | 8,46 | **64,92 ± 0,15** | 9,29 ± 0,16 | 90,58 ± 0,19 | 7,0 |
+| B | ResNet + BiLSTM, cấu hình ban đầu: EMA, khởi tạo mặc định, zero-init | 7,96 | 15,10 ± 10,82 | 29,60 ± 5,11 | 70,10 ± 5,08 | 37,0 |
+| C | B, bỏ EMA | 7,96 | 39,32 ± 7,23 | 18,15 ± 2,52 | 81,77 ± 2,45 | 21,7 |
+| D | C, khởi tạo như Mô hình 1 | 7,96 | 55,99 ± 1,70 | 12,50 ± 0,51 | 87,34 ± 0,55 | 12,0 |
+| E | C, bỏ zero-init | 7,96 | 60,14 ± 2,79 | 10,93 ± 1,11 | 88,94 ± 1,06 | 13,3 |
+| **F** | **C, khởi tạo như Mô hình 1, bỏ zero-init** | 7,96 | **64,12 ± 1,12** | 9,85 ± 0,35 | 89,96 ± 0,34 | 8,3 |
+
+So sánh theo từng seed (Δ Strict EM, seed 42 / 123 / 2026):
+
+| So sánh | Δ từng seed | Δ trung bình | Kết luận |
+|---|---|---|---|
+| C so với B (bỏ EMA) | +20,1 / +25,6 / +26,9 | +24,2 | tốt hơn rõ |
+| F so với D | +8,2 / +8,7 / +7,5 | +8,1 | tốt hơn rõ |
+| F so với E | +2,3 / +1,2 / +8,5 | +4,0 | tốt hơn rõ |
+| F so với A (CRNN) | −1,2 / −1,6 / +0,4 | −0,8 | không rõ |
+
+Nhận xét:
+- **EMA:** train loss của B và C trùng khít, nên EMA không làm mô hình học kém đi; bộ trọng số EMA (decay 0,999, trễ khoảng 1.000 bước ≈ 15 epoch) được chấm điểm và đi chậm sau mô hình. Không thấy lợi ích nên config chính tắt EMA.
+- **Khởi tạo:** khởi tạo LSTM như Mô hình 1 (xavier/orthogonal) và bỏ zero-init đều có ích; dùng cả hai (F) cho kết quả cao nhất, ổn định nhất và đạt EM ≥ 10% nhanh nhất.
+- **So với CRNN:** F ngang Mô hình 1 (đường loss gần như chồng lên nhau) với ít tham số hơn. Để vượt Mô hình 1 cần phần đầu chuỗi tốt hơn, là nội dung của notebook 02.
+
+**Chọn F** làm nền: `seq_init: xavier_orthogonal`, `zero_init_residual: false`, `ema: false`. F cũng là mốc R của notebook 02.
 
 ### 02 · Khảo sát attention
 Chưa có kết quả.
