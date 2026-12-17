@@ -29,7 +29,8 @@ model:
 #                         phân tầng = type)
 #    val gốc (1,302)  ─────────────────────────► test.txt      (1,302) : ĐÓNG BĂNG, chỉ chấm 1 lần cuối
 #    0 biển số chung giữa 3 tập (verify_split kiểm tra trước mỗi lần train)
-#    Số dòng (1/2) gán tay (→ 2-Line EM, phân tích lỗi): ocr/resattn/annotations/{test,val_sub}_lines.csv
+#    2-Line EM: biển 2 dòng = tỉ lệ khung w/h < 2.2 (lấy từ mã Mô hình 1, giống hệt cách nhóm chấm)
+#    Số dòng gán tay (chỉ dùng phân tích lỗi): ocr/resattn/annotations/{test,val_sub}_lines.csv
 data:
   charset: " 0123456789ABCDEFGHIJKLMNPQRSTUVXYZĐ"   # 36 ký tự (có khoảng trắng); lớp 0 = CTC blank
 

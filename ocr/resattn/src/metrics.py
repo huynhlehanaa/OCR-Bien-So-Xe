@@ -6,7 +6,7 @@
 | No-Space EM (%)| khớp sau khi bỏ mọi khoảng trắng                                                   |
 | CER (%)        | Σ edit(dự đoán, nhãn) / Σ len(nhãn) — trên chuỗi đầy đủ (có khoảng trắng)          |
 | 1-NED (%)      | 1 − trung bình[ edit / max(len(dự đoán), len(nhãn)) ] (ICDAR 2019)                 |
-| 2-Line EM (%)  | Strict EM chỉ trên biển 2 dòng                                                     |
+| 2-Line EM (%)  | Strict EM chỉ trên biển 2 dòng (theo tỉ lệ khung w/h < 2.2, giống hệt Mô hình 1)   |
 | Params (M)     | số tham số mô hình                                                                 |
 | Latency (ms)   | forward + giải mã greedy CTC, batch = 1, sau warmup                                |
 """
@@ -95,8 +95,9 @@ def evaluate(model, loader, charset, device, amp=True):
     ds = loader.dataset
     preds, idxs = predict(model, loader, charset, device, amp)
     gts = [ds.labels[i] for i in idxs]
-    lines = [ds.lines[i] for i in idxs]
-    return compute_kpis(preds, gts, lines), dict(idx=idxs, pred=preds, gt=gts, lines=lines)
+    lines = [ds.lines[i] for i in idxs]                  # theo tỉ lệ khung, giống Mô hình 1 → 2-Line EM
+    lines_hand = [ds.lines_hand[i] for i in idxs]        # gán tay → chỉ cho phân tích lỗi
+    return compute_kpis(preds, gts, lines), dict(idx=idxs, pred=preds, gt=gts, lines=lines, lines_hand=lines_hand)
 
 
 def count_params(model):

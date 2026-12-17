@@ -26,9 +26,17 @@ from ocr.crnn_baseline import config as m1_config  # noqa: E402
 from ocr.crnn_baseline.dataset import (  # noqa: E402,F401
     augment_plate,
     build_rare_char_sampler,
+    load_split_dataframe,
     merge_two_line_plate,
     preprocess_plate,
 )
+
+
+def aspect_lines(ds_dir, split, paths):
+    """Số dòng (1/2) theo tỉ lệ khung w/h < 2.2 - đúng cột `lines` Mô hình 1 dùng để cắt ảnh và tính 2-Line EM."""
+    df = load_split_dataframe(ds_dir, split)
+    by_path = dict(zip(df["path"], df["lines"].astype(int)))
+    return [by_path[p] for p in paths]
 
 
 def normalize_label(lab):

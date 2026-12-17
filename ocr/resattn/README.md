@@ -20,7 +20,7 @@ ocr/resattn/
 │   ├── resattn_cbam.yaml        # config đầy đủ: dữ liệu, đầu vào, tăng cường, kiến trúc, huấn luyện, HPO, đánh giá
 │   └── resnet_noattn.yaml       # ablation: `extends: resattn_cbam.yaml`, bỏ CBAM (model.attention = none)
 ├── annotations/             # nhãn bổ sung KHÔNG có trong dataset
-│   ├── test_lines.csv       # số dòng (1/2) gán tay cho 1.302 ảnh test → 2-Line EM
+│   ├── test_lines.csv       # số dòng (1/2) gán tay cho 1.302 ảnh test → phân tích lỗi trên test
 │   └── val_sub_lines.csv    # số dòng (1/2) gán tay cho 746 ảnh val_sub → phân tích lỗi khi phát triển
 ├── src/
 │   ├── utils.py             # tìm dataset, đọc config, đọc & kiểm tra split của nhóm, seed
@@ -57,7 +57,7 @@ Mỗi lần huấn luyện đều chạy `verify_split()`: train_sub ∪ val_sub
 
 Đã kiểm tra: tensor đầu vào của 746 ảnh val_sub, ảnh tăng cường (cùng bộ sinh ngẫu nhiên) và trọng số lấy mẫu **trùng khớp tuyệt đối** với Mô hình 1.
 
-Vẫn khác Mô hình 1 ngoài kiến trúc: EMA, lr đổi theo từng bước (warmup + cosine), HPO 30 lần thử (Mô hình 1: lưới 6 cấu hình), 3 seed (Mô hình 1: 1 seed), 2-Line EM chấm theo số dòng gán tay (Mô hình 1: theo tỉ lệ khung), latency tính cả giải mã CTC.
+Vẫn khác Mô hình 1 ngoài kiến trúc: EMA, lr đổi theo từng bước (warmup + cosine), HPO 30 lần thử (Mô hình 1: lưới 6 cấu hình), 3 seed (Mô hình 1: 1 seed), latency tính cả giải mã CTC.
 
 ## Kiến trúc
 ```
@@ -82,7 +82,7 @@ Không gian tìm kiếm (`hpo.space`): `lr`, `weight_decay`, `batch_size`, `warm
 ## 6 KPI (theo thống nhất của nhóm; chấm trên test, mean ± std qua 3 seed)
 **Strict EM (%) · No-Space EM (%) · CER (%) · 1-NED (%) · 2-Line EM (%) · Params (M) / Latency (ms)**
 
-Định nghĩa chi tiết ở đầu `src/metrics.py`. 2-Line EM dùng **số dòng gán tay** (`annotations/test_lines.csv`: 837 biển 2 dòng, 465 biển 1 dòng). Để so được với mô hình của thành viên khác, cả nhóm cần dùng cùng một nguồn số dòng cho KPI này.
+Định nghĩa chi tiết ở đầu `src/metrics.py`. 2-Line EM xác định biển 2 dòng **theo tỉ lệ khung w/h < 2.2**, lấy trực tiếp từ mã Mô hình 1 (`load_split_dataframe`), nên KPI này so được trực tiếp với Mô hình 1. Tỉ lệ khung xếp sai số dòng ở 10,9% ảnh test so với nhãn gán tay (`annotations/`); sai lệch này như nhau cho cả hai mô hình. Nhãn gán tay chỉ dùng trong notebook phân tích lỗi để xem riêng các biển bị cắt sai.
 
 ## Chạy trên Kaggle (`GPU T4`)
 1. Import `ocr/resattn/01_train_resattn.ipynb` → **GPU T4**, **Internet On** → **Save & Run All**. Notebook tự `git clone` repo (đã gồm dataset, split của nhóm và mã Mô hình 1 dùng chung cho tiền xử lý).
@@ -94,3 +94,5 @@ Khi chạy trên máy Windows: nếu DataLoader báo `libiomp5md.dll already ini
 ## Nhật ký thí nghiệm
 
 Chưa có kết quả.
+
+**Ghi chú về pipeline dùng chung (đúng cho cả hai mô hình):** so với số dòng gán tay, ngưỡng tỉ lệ khung 2.2 **cắt đôi 141 biển 1 dòng** trên test (78 trên val_sub) và chỉ bỏ sót 1 biển 2 dòng. Mô hình 1 đọc đúng 19,9% nhóm biển 1 dòng bị cắt đôi, so với 81,2% ở biển 1 dòng được xử lý đúng (test). Notebook `02_error_analysis_resattn` có bảng riêng cho nhóm này.

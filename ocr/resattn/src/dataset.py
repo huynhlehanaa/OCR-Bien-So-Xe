@@ -8,7 +8,7 @@ import numpy as np
 import torch
 from torch.utils.data import Dataset
 
-from .preprocess import augment_plate, preprocess_plate
+from .preprocess import aspect_lines, augment_plate, preprocess_plate
 from .utils import load_line_labels, read_split
 
 
@@ -20,8 +20,9 @@ def _read_rgb(path):
 
 
 class PlateOCRDataset(Dataset):
-    """split: 'train_sub' | 'val_sub' | 'test'. `lines` = 1/2 nếu đã gán tay, -1 nếu chưa biết (chỉ dùng để chấm
-    2-Line EM; cách cắt biển 2 dòng khi tiền xử lý theo tỉ lệ khung ảnh, giống Mô hình 1)."""
+    """split: 'train_sub' | 'val_sub' | 'test'.
+    `lines`      = 1/2 theo tỉ lệ khung w/h < 2.2, lấy từ mã Mô hình 1 → dùng tính 2-Line EM (giống hệt Mô hình 1).
+    `lines_hand` = 1/2 gán tay (annotations/), -1 nếu chưa gán → chỉ dùng trong phân tích lỗi."""
 
     def __init__(self, ds_dir, split, cfg, charset, train=False):
         self.ds_dir, self.split, self.train = Path(ds_dir), split, train
@@ -31,8 +32,9 @@ class PlateOCRDataset(Dataset):
         self.paths = [p for p, _ in rows]
         self.labels = [lab for _, lab in rows]
         self.images = [_read_rgb(self.ds_dir / p) for p in self.paths]
+        self.lines = aspect_lines(ds_dir, split, self.paths)
         known = load_line_labels()
-        self.lines = [known.get(p, -1) for p in self.paths]
+        self.lines_hand = [known.get(p, -1) for p in self.paths]
         self.targets = [charset.encode(lab) for lab in self.labels]
         self.rng = np.random.default_rng(torch.initial_seed() % (2 ** 32))
 

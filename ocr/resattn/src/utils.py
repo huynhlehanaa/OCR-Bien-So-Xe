@@ -46,7 +46,8 @@ def resolve_dataset_dir(override=None, name=DATASET_NAME):
 SPLITS = ("train_sub", "val_sub", "test")
 # Cách chia do nhóm chốt, nằm sẵn trong dataset: labels/train_sub.txt, val_sub.txt, test.txt
 # (StratifiedGroupKFold theo biển số, phân tầng theo type - xem lp_ocr_dataset_vi_clean/README.md).
-# Nhãn bổ sung không có trong dataset: số dòng (1/2) gán tay, dùng tính 2-Line EM & phân tích lỗi theo số dòng.
+# Nhãn bổ sung không có trong dataset: số dòng (1/2) gán tay, CHỈ dùng trong phân tích lỗi (2-Line EM tính theo
+# tỉ lệ khung giống Mô hình 1, xem preprocess.aspect_lines).
 # annotations/test_lines.csv (1.302 ảnh test) · annotations/val_sub_lines.csv (746 ảnh val_sub)
 LINES_DIR = Path(__file__).resolve().parents[1] / "annotations"
 
