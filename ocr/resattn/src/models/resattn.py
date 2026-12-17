@@ -13,6 +13,8 @@ Mỗi block: Conv3×3 BN ReLU Conv3×3 BN → [Attention SE | CBAM] → (+ skip 
 
 Các công tắc trong config dùng cho thí nghiệm tách thành phần (ablation):
     residual: true/false   attention: none/se/cbam   sequence: bilstm/bigru/transformer
+Công tắc khởi tạo (notebook 03 chẩn đoán học chậm; mặc định = hành vi gốc):
+    zero_init_residual: true/false   seq_init: pytorch/xavier_orthogonal
 """
 import torch
 import torch.nn as nn
@@ -130,9 +132,11 @@ class ResAttnOCR(nn.Module):
         self.seq = SeqHead(cfg.get("sequence", "bilstm"), self.backbone.out_channels, cfg.get("hidden", 256),
                            cfg.get("seq_layers", 2), cfg.get("dropout", 0.1), cfg.get("nhead", 4))
         self.fc = nn.Linear(self.seq.d_out, num_classes)
-        self._init(cfg.get("residual", True))
+        self._init(cfg.get("residual", True) and cfg.get("zero_init_residual", True), cfg.get("seq_init", "pytorch"))
 
-    def _init(self, residual):
+    def _init(self, zero_init_residual, seq_init):
+        """seq_init: 'pytorch' = khởi tạo mặc định của nn.LSTM/nn.Linear;
+        'xavier_orthogonal' = như Mô hình 1 (Linear & LSTM weight_ih xavier, weight_hh orthogonal, bias 0)."""
         for m in self.modules():
             if isinstance(m, nn.Conv2d):
                 nn.init.kaiming_normal_(m.weight, mode="fan_out", nonlinearity="relu")
@@ -141,7 +145,21 @@ class ResAttnOCR(nn.Module):
             elif isinstance(m, nn.BatchNorm2d):
                 nn.init.ones_(m.weight)
                 nn.init.zeros_(m.bias)
-        if residual:  # zero-init BN cuối mỗi nhánh residual: block bắt đầu ~ hàm đồng nhất → train từ đầu ổn định hơn
+            elif seq_init == "xavier_orthogonal" and isinstance(m, nn.Linear):
+                nn.init.xavier_uniform_(m.weight)
+                if m.bias is not None:
+                    nn.init.zeros_(m.bias)
+            elif seq_init == "xavier_orthogonal" and isinstance(m, (nn.LSTM, nn.GRU)):
+                for name, p in m.named_parameters():
+                    if "weight_ih" in name:
+                        nn.init.xavier_uniform_(p)
+                    elif "weight_hh" in name:
+                        nn.init.orthogonal_(p)
+                    elif "bias" in name:
+                        nn.init.zeros_(p)
+        if seq_init not in ("pytorch", "xavier_orthogonal"):
+            raise ValueError(f"seq_init '{seq_init}' không hỗ trợ")
+        if zero_init_residual:  # zero-init BN cuối mỗi nhánh residual: block bắt đầu ~ hàm đồng nhất
             for m in self.modules():
                 if isinstance(m, Block):
                     nn.init.zeros_(m.bn2.weight)

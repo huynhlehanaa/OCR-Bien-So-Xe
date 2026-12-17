@@ -10,12 +10,14 @@ Mô hình OCR **viết từ đầu bằng PyTorch thuần** (`pretrained = False
 |---|---|
 | `01_train_resattn.ipynb` | A · dò siêu tham số → B · huấn luyện cuối 3 seed → C · chấm test 1 lần cuối (Kaggle T4) |
 | `02_error_analysis_resattn.ipynb` | phân tích lỗi: theo số dòng, loại biển, độ phân giải, dạng & vị trí lỗi, ma trận nhầm lẫn, ảnh nghi nhãn sai |
+| `03_diagnose_resattn.ipynb` | chẩn đoán vì sao Mô hình 2 học chậm hơn Mô hình 1: 8 biến thể (EMA, khởi tạo, CRNN đối chứng), cùng siêu tham số Mô hình 1, 40 epoch (~40–60 phút T4) |
 
 ## Cấu trúc
 ```text
 ocr/resattn/
 ├── 01_train_resattn.ipynb            # A · HPO → B · huấn luyện cuối 3 seed → C · chấm test (Kaggle T4)
 ├── 02_error_analysis_resattn.ipynb   # phân tích lỗi trên val_sub (hoặc test sau lần chấm cuối)
+├── 03_diagnose_resattn.ipynb         # chẩn đoán học chậm: EMA / khởi tạo / CRNN đối chứng (chỉ train_sub, val_sub)
 ├── configs/
 │   ├── resattn_cbam.yaml        # config đầy đủ: dữ liệu, đầu vào, tăng cường, kiến trúc, huấn luyện, HPO, đánh giá
 │   └── resnet_noattn.yaml       # ablation: `extends: resattn_cbam.yaml`, bỏ CBAM (model.attention = none)
@@ -32,7 +34,8 @@ ocr/resattn/
 │   ├── hpo.py               # dò siêu tham số bằng Optuna
 │   └── models/
 │       ├── __init__.py      # giao diện build()
-│       └── resattn.py       # ResNet + SE/CBAM → BiLSTM/BiGRU/Transformer → CTC
+│       ├── resattn.py       # ResNet + SE/CBAM → BiLSTM/BiGRU/Transformer → CTC
+│       └── crnn_m1.py       # đối chứng: CRNN của Mô hình 1 trong vòng huấn luyện này (chỉ notebook 03)
 └── results/<EXP>__<mã config>/   # chạy trên máy: hpo/, seed_*/ (best.pt, results.csv, summary.json), bảng tổng hợp
 ```
 
