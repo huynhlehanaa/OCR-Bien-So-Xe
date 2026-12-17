@@ -11,6 +11,7 @@ Mô hình OCR **viết từ đầu bằng PyTorch thuần** (`pretrained = False
 | `01_train_resattn.ipynb` | A · dò siêu tham số → B · huấn luyện cuối 3 seed → C · chấm test 1 lần cuối (Kaggle T4) |
 | `02_error_analysis_resattn.ipynb` | phân tích lỗi: theo số dòng, loại biển, độ phân giải, dạng & vị trí lỗi, ma trận nhầm lẫn, ảnh nghi nhãn sai |
 | `03_diagnose_resattn.ipynb` | chẩn đoán vì sao Mô hình 2 học chậm hơn Mô hình 1: 8 biến thể (EMA, khởi tạo, CRNN đối chứng), cùng siêu tham số Mô hình 1, 40 epoch (~40–60 phút T4) |
+| `04_attention_screen_resattn.ipynb` | sàng lọc attention: SE, CBAM, Transformer encoder, BiLSTM + self-attention so với ResNet + BiLSTM; 3 seed × 40 epoch (~1 giờ T4) |
 
 ## Cấu trúc
 ```text
@@ -18,6 +19,7 @@ ocr/resattn/
 ├── 01_train_resattn.ipynb            # A · HPO → B · huấn luyện cuối 3 seed → C · chấm test (Kaggle T4)
 ├── 02_error_analysis_resattn.ipynb   # phân tích lỗi trên val_sub (hoặc test sau lần chấm cuối)
 ├── 03_diagnose_resattn.ipynb         # chẩn đoán học chậm: EMA / khởi tạo / CRNN đối chứng (chỉ train_sub, val_sub)
+├── 04_attention_screen_resattn.ipynb # sàng lọc SE / CBAM / self-attention, 3 seed (chỉ train_sub, val_sub)
 ├── configs/
 │   ├── resnet_bilstm.yaml       # config chính, đầy đủ: dữ liệu, đầu vào, tăng cường, kiến trúc, huấn luyện, HPO, đánh giá
 │   └── resnet_cbam.yaml         # ablation: `extends: resnet_bilstm.yaml`, thêm CBAM (model.attention = cbam)
@@ -34,7 +36,7 @@ ocr/resattn/
 │   ├── hpo.py               # dò siêu tham số bằng Optuna
 │   └── models/
 │       ├── __init__.py      # giao diện build()
-│       ├── resattn.py       # ResNet + SE/CBAM → BiLSTM/BiGRU/Transformer → CTC
+│       ├── resattn.py       # ResNet + SE/CBAM → BiLSTM/BiGRU/Transformer (+ self-attention) → CTC
 │       └── crnn_m1.py       # đối chứng: CRNN của Mô hình 1 trong vòng huấn luyện này (chỉ notebook 03)
 └── results/<EXP>__<mã config>/   # chạy trên máy: hpo/, seed_*/ (best.pt, results.csv, summary.json), bảng tổng hợp
 ```
@@ -121,7 +123,10 @@ Cùng siêu tham số Mô hình 1, 1 seed, 40 epoch, val_sub:
 
 Vòng huấn luyện không lỗi (đối chứng tái tạo được Mô hình 1). Nguyên nhân học chậm là EMA (số đo val trễ ~17 epoch) và khởi tạo. CBAM vẫn kém 2,7 điểm sau khi sửa.
 
+### Sàng lọc attention: notebook 04
+CBAM chỉ là một trong các loại attention dự tính. Notebook 04 thử thêm SE, Transformer encoder (self-attention thay BiLSTM) và BiLSTM + 1 lớp self-attention, so với ResNet + BiLSTM, 3 seed × 40 epoch. Chưa có kết quả. Kết quả sẽ quyết định config chính của lần 2.
+
 ### Lần 2: ResNet + BiLSTM, không EMA, khởi tạo như Mô hình 1
-Config `resnet_bilstm.yaml` (ablation `resnet_cbam.yaml`). Chưa có kết quả.
+Config `resnet_bilstm.yaml` (ablation `resnet_cbam.yaml`), có thể đổi theo kết quả notebook 04. Chưa có kết quả.
 
 **Ghi chú về pipeline dùng chung (đúng cho cả hai mô hình):** so với số dòng gán tay, ngưỡng tỉ lệ khung 2.2 **cắt đôi 141 biển 1 dòng** trên test (78 trên val_sub) và chỉ bỏ sót 1 biển 2 dòng. Mô hình 1 đọc đúng 19,9% nhóm biển 1 dòng bị cắt đôi, so với 81,2% ở biển 1 dòng được xử lý đúng (test). Notebook `02_error_analysis_resattn` có bảng riêng cho nhóm này.

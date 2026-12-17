@@ -9,10 +9,10 @@ Backbone (đầu vào C×48×192 từ tiền xử lý dùng chung với Mô hìn
     collapse Conv(3×1, stride 3×1) BN ReLU                           → 256 × 1 × 48
     đọc theo chiều ngang                                             → chuỗi T = W/4 = 48
 Mỗi block: Conv3×3 BN ReLU Conv3×3 BN → [Attention SE | CBAM] → (+ skip nếu residual) → ReLU
-Đầu chuỗi: BiLSTM 2 tầng (mặc định) | BiGRU | Transformer-Encoder.
+Đầu chuỗi: BiLSTM 2 tầng (mặc định) | BiGRU | Transformer-Encoder; tuỳ chọn thêm N lớp self-attention sau BiLSTM/BiGRU.
 
 Các công tắc trong config dùng cho thí nghiệm tách thành phần (ablation):
-    residual: true/false   attention: none/se/cbam   sequence: bilstm/bigru/transformer
+    residual: true/false   attention: none/se/cbam   sequence: bilstm/bigru/transformer   seq_self_attn: 0/1/…
 Công tắc khởi tạo (notebook 03 chẩn đoán học chậm; mặc định = hành vi gốc):
     zero_init_residual: true/false   seq_init: pytorch/xavier_orthogonal
 """
@@ -98,10 +98,28 @@ class Backbone(nn.Module):
 
 
 # ---------------------------------------------------------------- sequence head
+class SelfAttention(nn.Module):
+    """1 lớp multi-head self-attention trên chuỗi T×B×C (Vaswani et al., 2017), residual + LayerNorm.
+    Đặt sau BiLSTM/BiGRU: mỗi bước nhìn được toàn bộ chuỗi (vd ký tự hàng dưới ↔ hàng trên của biển 2 dòng đã ghép).
+    Không cần mã hoá vị trí vì đầu ra RNN đã mang thông tin vị trí."""
+
+    def __init__(self, d, nhead=4, dropout=0.1):
+        super().__init__()
+        self.attn = nn.MultiheadAttention(d, nhead, dropout=dropout)
+        self.drop = nn.Dropout(dropout)
+        self.norm = nn.LayerNorm(d)
+
+    def forward(self, s):
+        return self.norm(s + self.drop(self.attn(s, s, s, need_weights=False)[0]))
+
+
 class SeqHead(nn.Module):
-    def __init__(self, kind, d_in, hidden=256, layers=2, dropout=0.1, nhead=4, max_t=256):
+    def __init__(self, kind, d_in, hidden=256, layers=2, dropout=0.1, nhead=4, max_t=256, self_attn=0):
         super().__init__()
         self.kind = kind
+        self.post = nn.Sequential(*[SelfAttention(2 * hidden, nhead, dropout) for _ in range(self_attn)])
+        if self_attn and kind not in ("bilstm", "bigru"):
+            raise ValueError("seq_self_attn chỉ dùng sau bilstm/bigru (transformer đã là self-attention)")
         if kind in ("bilstm", "bigru"):
             rnn = nn.LSTM if kind == "bilstm" else nn.GRU
             self.rnn = rnn(d_in, hidden, num_layers=layers, bidirectional=True, dropout=dropout if layers > 1 else 0.0)
@@ -110,7 +128,7 @@ class SeqHead(nn.Module):
             self.pos = nn.Parameter(torch.zeros(max_t, 1, d_in))
             nn.init.trunc_normal_(self.pos, std=0.02)
             layer = nn.TransformerEncoderLayer(d_in, nhead, dim_feedforward=2 * d_in, dropout=dropout, norm_first=True)
-            self.enc = nn.TransformerEncoder(layer, layers, enable_nested_tensor=False)
+            self.enc = nn.TransformerEncoder(layer, layers, norm=nn.LayerNorm(d_in), enable_nested_tensor=False)
             self.d_out = d_in
         else:
             raise ValueError(f"sequence '{kind}' không hỗ trợ")
@@ -118,7 +136,7 @@ class SeqHead(nn.Module):
     def forward(self, s):  # T×B×C
         if self.kind == "transformer":
             return self.enc(s + self.pos[: s.shape[0]])
-        return self.rnn(s)[0]
+        return self.post(self.rnn(s)[0])
 
 
 class ResAttnOCR(nn.Module):
@@ -130,7 +148,8 @@ class ResAttnOCR(nn.Module):
                                  cfg.get("attention", "cbam"), cfg.get("stem", 32))
         self.drop = nn.Dropout(cfg.get("dropout", 0.1))
         self.seq = SeqHead(cfg.get("sequence", "bilstm"), self.backbone.out_channels, cfg.get("hidden", 256),
-                           cfg.get("seq_layers", 2), cfg.get("dropout", 0.1), cfg.get("nhead", 4))
+                           cfg.get("seq_layers", 2), cfg.get("dropout", 0.1), cfg.get("nhead", 4),
+                           self_attn=cfg.get("seq_self_attn", 0))
         self.fc = nn.Linear(self.seq.d_out, num_classes)
         self._init(cfg.get("residual", True) and cfg.get("zero_init_residual", True), cfg.get("seq_init", "pytorch"))
 
