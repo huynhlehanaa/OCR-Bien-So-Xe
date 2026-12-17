@@ -92,12 +92,10 @@ def train_one(cfg, seed, ds_dir, out_dir, device=None, epochs=None, workers=None
 
     model = build_model(cfg["model"], charset.num_classes, inp).to(device)
     steps_per_epoch, total = len(train_dl), epochs * len(train_dl)
-    # Khởi động EMA tỉ lệ theo tổng số bước (5%): với ~6.500 bước, decay đạt giá trị cấu hình sau ~15% quá trình.
-    # (Bản đầu dùng tau = 2.000 bước cố định → decay thực chỉ ~0,8–0,96, ema_decay gần như không có tác dụng.)
+    # Khởi động EMA tỉ lệ theo tổng số bước (5%): decay đạt giá trị cấu hình sau ~15% quá trình huấn luyện.
     ema = (ModelEMA(model, tr["ema_decay"], tau=max(50.0, tr.get("ema_warmup_ratio", 0.05) * total))
            if tr.get("ema", True) else None)
-    groups = model.param_groups() if hasattr(model, "param_groups") else [{"params": list(model.parameters())}]
-    opt = torch.optim.AdamW(groups, lr=tr["lr"], weight_decay=tr["weight_decay"])
+    opt = torch.optim.AdamW(model.parameters(), lr=tr["lr"], weight_decay=tr["weight_decay"])
     use_amp = tr.get("amp", True) and device.type == "cuda"
     scaler = torch.amp.GradScaler("cuda", enabled=use_amp)
     ctc = nn.CTCLoss(blank=charset.blank, zero_infinity=True)
@@ -119,7 +117,7 @@ def train_one(cfg, seed, ds_dir, out_dir, device=None, epochs=None, workers=None
         for x, tgt, tlen, _ in train_dl:
             lr = _lr_at(step, total, warmup, tr["lr"], tr["lr_min_ratio"])
             for g in opt.param_groups:
-                g["lr"] = lr * g.get("lr_scale", 1.0)
+                g["lr"] = lr
             x, tgt, tlen = x.to(device, non_blocking=True), tgt.to(device), tlen.to(device)
             with torch.autocast(device_type=device.type, enabled=use_amp):
                 logits = model(x)

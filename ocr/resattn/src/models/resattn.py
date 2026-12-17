@@ -1,27 +1,21 @@
 """MÔ HÌNH 2 (CẢI TIẾN) — Custom ResNet-Attention + BiLSTM/BiGRU/Transformer + CTC (PyTorch thuần, không pretrained).
 
-Khối nắn ảnh (tuỳ chọn, `stn: homography`): dự đoán 4 góc biển → nắn phối cảnh về C×H×W (xem stn.py).
-
-Backbone (lần 4: đầu vào C×48×192 do tiền xử lý của Mô hình 1 tạo ra - biển 2 dòng đã cắt ghép thành 1 dải, rows = 1):
+Backbone (đầu vào C×48×192 từ tiền xử lý dùng chung với Mô hình 1 - biển 2 dòng đã cắt ghép thành 1 dải):
     stem    Conv3×3(C→32) BN ReLU                                   → 32 × 48 × 192
     stage1  1 block (32→64,   stride 2×2)                           → 64 × 24 × 96
     stage2  2 block (64→128,  stride 2×2)                           → 128 × 12 × 48
     stage3  2 block (128→256, stride 2×1)  giữ chiều ngang          → 256 × 6 × 48
     stage4  2 block (256→256, stride 2×1)                           → 256 × 3 × 48
-    collapse Conv(3×1, stride 3×1) BN ReLU                           → 256 × 1 × 48  (`rows` hàng)
-    unfold_rows                                                      → chuỗi T = rows × W/4 = 48
-(Lần 1–3: đầu vào 64×128 nguyên ảnh, rows = 2 → hàng trên rồi hàng dưới, T = 64.)
+    collapse Conv(3×1, stride 3×1) BN ReLU                           → 256 × 1 × 48
+    đọc theo chiều ngang                                             → chuỗi T = W/4 = 48
 Mỗi block: Conv3×3 BN ReLU Conv3×3 BN → [Attention SE | CBAM] → (+ skip nếu residual) → ReLU
 Đầu chuỗi: BiLSTM 2 tầng (mặc định) | BiGRU | Transformer-Encoder.
 
 Các công tắc trong config dùng cho thí nghiệm tách thành phần (ablation):
-    stn: none/homography   residual: true/false   attention: none/se/cbam   sequence: bilstm/bigru/transformer
+    residual: true/false   attention: none/se/cbam   sequence: bilstm/bigru/transformer
 """
 import torch
 import torch.nn as nn
-
-from . import unfold_rows
-from .stn import CornerSTN
 
 
 # ---------------------------------------------------------------- attention
@@ -82,7 +76,7 @@ class Block(nn.Module):
 
 
 class Backbone(nn.Module):
-    def __init__(self, in_ch, img_h, rows=2, widths=(64, 128, 256, 256), depths=(1, 2, 2, 2), residual=True,
+    def __init__(self, in_ch, img_h, widths=(64, 128, 256, 256), depths=(1, 2, 2, 2), residual=True,
                  attention="cbam", stem=32):
         super().__init__()
         strides = [(2, 2), (2, 2), (2, 1), (2, 1)]
@@ -93,12 +87,12 @@ class Backbone(nn.Module):
                 layers.append(Block(cin, w, s if k == 0 else (1, 1), residual, attention))
                 cin = w
         self.features = nn.Sequential(*layers)
-        k = (img_h // 16) // rows                 # 64 → 4 hàng sau stage4 → gộp về `rows` hàng
+        k = img_h // 16                           # 48 → 3 hàng sau stage4 → gộp về 1 hàng
         self.collapse = nn.Sequential(nn.Conv2d(cin, cin, (k, 1), (k, 1), bias=False), nn.BatchNorm2d(cin), nn.ReLU(inplace=True))
         self.out_channels = cin
 
     def forward(self, x):
-        return unfold_rows(self.collapse(self.features(x)))   # B×C×rows×W' → (rows·W')×B×C
+        return self.collapse(self.features(x)).squeeze(2).permute(2, 0, 1)   # B×C×1×W' → W'×B×C
 
 
 # ---------------------------------------------------------------- sequence head
@@ -128,13 +122,7 @@ class SeqHead(nn.Module):
 class ResAttnOCR(nn.Module):
     def __init__(self, cfg, num_classes, input_cfg):
         super().__init__()
-        stn = cfg.get("stn", "none")
-        if stn not in ("none", "homography"):
-            raise ValueError(f"stn '{stn}' không hợp lệ (none | homography)")
-        self.stn = (CornerSTN(input_cfg["channels"], (input_cfg["height"], input_cfg["width"]), cfg.get("stn_max_shift", 0.5))
-                    if stn == "homography" else None)
-        self.stn_lr_scale = float(cfg.get("stn_lr_scale", 1.0))
-        self.backbone = Backbone(input_cfg["channels"], input_cfg["height"], input_cfg.get("rows", 2),
+        self.backbone = Backbone(input_cfg["channels"], input_cfg["height"],
                                  tuple(cfg.get("widths", (64, 128, 256, 256))),
                                  tuple(cfg.get("depths", (1, 2, 2, 2))), cfg.get("residual", True),
                                  cfg.get("attention", "cbam"), cfg.get("stem", 32))
@@ -159,20 +147,9 @@ class ResAttnOCR(nn.Module):
                     nn.init.zeros_(m.bn2.weight)
 
     def forward(self, x):
-        if self.stn is not None:
-            x = self.stn(x)                                      # nắn ảnh trước khi đọc
         return self.fc(self.seq(self.drop(self.backbone(x))))   # T×B×K
-
-    def param_groups(self):
-        """Nhóm tham số cho optimizer: khối nắn ảnh học với lr × stn_lr_scale (train.py đọc khoá lr_scale)."""
-        if self.stn is None:
-            return [{"params": list(self.parameters()), "lr_scale": 1.0}]
-        stn_ids = {id(p) for p in self.stn.parameters()}
-        return [{"params": [p for p in self.parameters() if id(p) not in stn_ids], "lr_scale": 1.0},
-                {"params": list(self.stn.parameters()), "lr_scale": self.stn_lr_scale}]
 
 
 def build(model_cfg, num_classes, input_cfg):
-    h, rows = input_cfg["height"], input_cfg.get("rows", 2)
-    assert h % 16 == 0 and (h // 16) % rows == 0, "chiều cao đầu vào phải chia hết cho 16 × rows"
+    assert input_cfg["height"] % 16 == 0, "chiều cao đầu vào phải chia hết cho 16"
     return ResAttnOCR(model_cfg, num_classes, input_cfg)

@@ -3,11 +3,11 @@
 Quy trình:
     A. run_hpo(): n_trials lần thử, mỗi lần train trên train_sub (epochs_per_trial, seed cố định) → điểm trên val_sub.
        TPE (Bayesian) đề xuất bộ siêu tham số tiếp theo từ các lần trước; MedianPruner cắt sớm lần thử kém.
-    B. best_config(): áp bộ tốt nhất vào config → huấn luyện cuối 3 seed × 100 epoch (train_one).
+    B. best_config(): áp bộ tốt nhất vào config → huấn luyện cuối 3 seed × 120 epoch (train_one).
     C. Chấm test đóng băng 1 lần (evaluate_checkpoint). HPO KHÔNG BAO GIỜ nhìn thấy test.
 
 Không gian tìm kiếm: config → hpo.space.
-Mỗi khoá là đường dẫn "mục.tham_số" trong config, vd training.lr, augment.strength.
+Mỗi khoá là đường dẫn "mục.tham_số" trong config, vd training.lr, model.dropout.
 """
 import copy
 import json

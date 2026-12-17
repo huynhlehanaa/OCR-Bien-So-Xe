@@ -1,13 +1,13 @@
 # ==============================================================================
 # MÔ HÌNH 2 — ResNet + CBAM + BiLSTM + CTC, PyTorch thuần, train từ đầu (pretrained = False)
-# Lần 4: SO SÁNH CÔNG BẰNG VỚI MÔ HÌNH 1 (CRNN baseline, ocr/crnn_baseline/)
+# SO SÁNH CÔNG BẰNG VỚI MÔ HÌNH 1 (CRNN baseline, ocr/crnn_baseline/)
 #   Giống hệt Mô hình 1 (import chung mã ocr/crnn_baseline/dataset.py, xem src/preprocess.py):
 #     tiền xử lý (cắt ghép biển 2 dòng, 48×192) · tăng cường · lấy mẫu lại ký tự hiếm · 120 epoch
 #   Khác Mô hình 1: kiến trúc (ResNet + CBAM thay CNN thường) và siêu tham số dò riêng bằng HPO.
 # Thống nhất với nhóm: split (lp_ocr_dataset_vi_clean/labels) và 6 KPI đánh giá.
 # ==============================================================================
 experiment:
-  name: resattn_cbam_bilstm_m1pipe
+  name: resattn_cbam_bilstm_scratch
   description: "ResNet (skip connection) + CBAM attention + BiLSTM 2 tầng + CTC, PyTorch thuần, pretrained=False; dữ liệu xử lý giống hệt Mô hình 1"
 
 model:
@@ -22,11 +22,6 @@ model:
   depths: [1, 2, 2, 2]
   stem: 32
   dropout: 0.1
-  # Khối nắn ảnh (lần 3) TẮT: đầu vào giờ là 2 nửa biển đã cắt rời và ghép ngang, một phép chiếu phối cảnh duy nhất
-  # trên cả dải ghép không còn ý nghĩa hình học. Bật lại để thử: configs/resattn_cbam_stn.yaml.
-  stn: none                  # none | homography
-  stn_max_shift: 0.5
-  stn_lr_scale: 0.1
 
 # 1. Dữ liệu & cách chia — THEO NHÓM, nằm sẵn trong dataset (lp_ocr_dataset_vi_clean/labels/)
 #    train gốc (4,966) ──StratifiedGroupKFold──► train_sub.txt (4,220) : huấn luyện
@@ -45,7 +40,6 @@ input:
   height: 48
   width: 192
   channels: 3
-  rows: 1
   two_line_aspect_th: 2.2
   two_line_overlap: 0.05
 
@@ -78,9 +72,6 @@ training:
 
 # 5. Dò siêu tham số (HPO) — chỉ các siêu tham số huấn luyện/mô hình; dữ liệu đã cố định theo Mô hình 1
 #    Mỗi lần thử: huấn luyện trên train_sub, chấm val_sub (KHÔNG bao giờ dùng test).
-#    Lần 2: mở rộng khoảng tăng cường xuống 0; pruner dời sang epoch 35 (CTC đứng yên ~18–20 epoch đầu); EMA tau = 5% số bước.
-#    Lần 3: batch {16, 32, 64}, warmup {3, 5, 8}; cố định ema_decay = 0.999.
-#    Lần 4: bỏ p_geom, p_photo, strength, rare_char_power khỏi không gian dò (dữ liệu dùng chung với Mô hình 1).
 hpo:
   n_trials: 30
   epochs_per_trial: 50              # mỗi lần thử train ngắn hơn bản cuối (120 epoch)
@@ -89,7 +80,7 @@ hpo:
   n_startup_trials: 8
   pruner:                           # cắt sớm lần thử kém hơn trung vị các lần trước ở cùng epoch
     n_startup_trials: 6
-    n_warmup_epochs: 35
+    n_warmup_epochs: 35             # CTC thường đứng yên ở các epoch đầu → chỉ cắt sớm sau epoch 35
   objective: strict_em              # tối đa Strict EM tốt nhất trên val_sub (hoà → CER thấp hơn)
   space:
     training.lr:            {type: float, low: 0.0003, high: 0.003, log: true}

@@ -1,7 +1,7 @@
 """Tiền xử lý, tăng cường dữ liệu và lấy mẫu lại ký tự hiếm: DÙNG CHUNG MÃ VỚI MÔ HÌNH 1 (ocr/crnn_baseline/dataset.py).
 
-Từ lần 4, Mô hình 2 không còn pipeline dữ liệu riêng: để so sánh công bằng với Mô hình 1 (CRNN baseline), hai mô hình
-dùng ĐÚNG MỘT đoạn mã cho mọi thứ trước khi ảnh vào mạng, chỉ khác phần kiến trúc. Mã được import trực tiếp (không
+Để so sánh công bằng với Mô hình 1 (CRNN baseline), hai mô hình dùng ĐÚNG MỘT đoạn mã cho mọi thứ trước khi ảnh
+vào mạng, chỉ khác phần kiến trúc. Mã được import trực tiếp (không
 chép lại) nên nếu nhóm sửa pipeline của Mô hình 1 thì Mô hình 2 cũng đổi theo.
 
 - preprocess_plate: biển 2 dòng (w/h < 2.2) được cắt nửa trên/dưới (chồng lấn 5%) rồi ghép ngang thành 1 dải
