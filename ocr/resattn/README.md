@@ -1,4 +1,4 @@
-# Mô hình 2: ResNet + BiLSTM + CTC (OCR biển số)
+# Mô hình 2: ResNet + BiLSTM + Self-attention + CTC (OCR biển số)
 
 Mô hình OCR **viết từ đầu bằng PyTorch thuần** (`pretrained = False`), huấn luyện trên `lp_ocr_dataset_vi_clean/`.
 
@@ -21,8 +21,8 @@ ocr/resattn/
 ├── 03_diagnose_resattn.ipynb         # chẩn đoán học chậm: EMA / khởi tạo / CRNN đối chứng (chỉ train_sub, val_sub)
 ├── 04_attention_screen_resattn.ipynb # sàng lọc SE / CBAM / self-attention, 3 seed (chỉ train_sub, val_sub)
 ├── configs/
-│   ├── resnet_bilstm.yaml       # config chính, đầy đủ: dữ liệu, đầu vào, tăng cường, kiến trúc, huấn luyện, HPO, đánh giá
-│   └── resnet_cbam.yaml         # ablation: `extends: resnet_bilstm.yaml`, thêm CBAM (model.attention = cbam)
+│   ├── resnet_bilstm_sa.yaml    # config chính, đầy đủ: dữ liệu, đầu vào, tăng cường, kiến trúc, huấn luyện, HPO, đánh giá
+│   └── resnet_transformer.yaml  # đối chứng: `extends: resnet_bilstm_sa.yaml`, Transformer encoder 4 lớp thay BiLSTM + self-attention
 ├── annotations/             # nhãn bổ sung KHÔNG có trong dataset
 │   ├── test_lines.csv       # số dòng (1/2) gán tay cho 1.302 ảnh test → phân tích lỗi trên test
 │   └── val_sub_lines.csv    # số dòng (1/2) gán tay cho 746 ảnh val_sub → phân tích lỗi khi phát triển
@@ -67,9 +67,9 @@ Vẫn khác Mô hình 1 ngoài kiến trúc: lr đổi theo từng bước (warm
 ## Kiến trúc
 ```
 ảnh 3×48×192 (biển 2 dòng đã cắt ghép) ─► ResNet (7 khối residual): 48×192 → 256 × 1 hàng × 48   (backbone)
-                                       ─► chuỗi T = 48 ─► BiLSTM 2 tầng ─► CTC (37 lớp)
+                                       ─► chuỗi T = 48 ─► BiLSTM 2 tầng ─► 1 lớp self-attention (4 đầu, residual + LayerNorm) ─► CTC (37 lớp)
 ```
-Tổng 7,96M tham số (bản CBAM: 8,00M; Mô hình 1: 8,46M). Khởi tạo: conv kaiming, LSTM/Linear xavier + orthogonal (như Mô hình 1), không zero-init nhánh residual.
+Tổng 9,01M tham số (Mô hình 1: 8,46M; bản không self-attention: 7,96M; bản Transformer: 7,49M). Self-attention cho mỗi bước của chuỗi nhìn toàn bộ 48 bước, vd nối hàng trên ↔ hàng dưới của biển 2 dòng đã cắt ghép. Khởi tạo: conv kaiming, LSTM/Linear xavier + orthogonal (như Mô hình 1), không zero-init nhánh residual.
 
 ```python
 forward(x: Tensor[B, 3, 48, 192]) -> logits: Tensor[T=48, B, 37]      # chưa softmax, lớp 0 = blank
@@ -123,10 +123,20 @@ Cùng siêu tham số Mô hình 1, 1 seed, 40 epoch, val_sub:
 
 Vòng huấn luyện không lỗi (đối chứng tái tạo được Mô hình 1). Nguyên nhân học chậm là EMA (số đo val trễ ~17 epoch) và khởi tạo. CBAM vẫn kém 2,7 điểm sau khi sửa.
 
-### Sàng lọc attention: notebook 04
-CBAM chỉ là một trong các loại attention dự tính. Notebook 04 thử thêm SE, Transformer encoder (self-attention thay BiLSTM) và BiLSTM + 1 lớp self-attention, so với ResNet + BiLSTM, 3 seed × 40 epoch. Chưa có kết quả. Kết quả sẽ quyết định config chính của lần 2.
+### Sàng lọc attention: notebook 04 (commit 9cdea77)
+CBAM chỉ là một trong các loại attention dự tính. Cùng siêu tham số Mô hình 1, không EMA, khởi tạo như Mô hình 1, **3 seed** × 40 epoch, val_sub. Δ EM so với mốc, so từng cặp cùng seed; "rõ" = |Δ trung bình| ≥ 2 và cùng chiều ở cả 3 seed.
 
-### Lần 2: ResNet + BiLSTM, không EMA, khởi tạo như Mô hình 1
-Config `resnet_bilstm.yaml` (ablation `resnet_cbam.yaml`), có thể đổi theo kết quả notebook 04. Chưa có kết quả.
+| Biến thể | Tham số | Strict EM | CER | Δ EM (từng seed) | Thoát đứng yên (epoch) | Kết luận |
+|---|---|---|---|---|---|---|
+| ResNet + BiLSTM (mốc) | 7,96M | 62,78 ± 1,88 | 9,99 | — | 8,0 | — |
+| + SE trong khối residual | 8,00M | 64,21 ± 1,19 | 9,92 | +4,6 / +1,2 / −1,5 | 7,3 | không khác biệt rõ |
+| + CBAM trong khối residual | 8,00M | 61,48 ± 1,40 | 10,78 | +0,9 / 0,0 / −4,8 | 9,7 | không khác biệt rõ, chậm hơn 30% |
+| Transformer encoder 4 lớp thay BiLSTM | 7,49M | 67,07 ± 1,95 | 9,18 | +6,7 / +6,0 / +0,1 | 7,3 | **tốt hơn rõ** |
+| BiLSTM + 1 lớp self-attention | 9,01M | **67,29 ± 0,94** | 9,25 | +5,2 / +5,4 / +3,0 | **5,3** | **tốt hơn rõ** |
+
+Attention trong backbone (SE, CBAM) không giúp; self-attention trên chuỗi giúp khoảng +4,5 điểm. Transformer ít tham số hơn mốc mà vẫn thắng, nên phần thắng không chỉ do dung lượng mô hình. Chọn **BiLSTM + self-attention** làm config chính: ngang Transformer về EM nhưng ổn định hơn giữa các seed và thoát đứng yên sớm nhất (có lợi cho HPO 50 epoch/lần thử). Lịch cosine 40 epoch hội tụ nhanh hơn lịch 120 epoch, nên chưa so được với Mô hình 1 ở bước này.
+
+### Lần 2: ResNet + BiLSTM + self-attention, không EMA, khởi tạo như Mô hình 1
+Config `resnet_bilstm_sa.yaml` (đối chứng `resnet_transformer.yaml`). Chưa có kết quả.
 
 **Ghi chú về pipeline dùng chung (đúng cho cả hai mô hình):** so với số dòng gán tay, ngưỡng tỉ lệ khung 2.2 **cắt đôi 141 biển 1 dòng** trên test (78 trên val_sub) và chỉ bỏ sót 1 biển 2 dòng. Mô hình 1 đọc đúng 19,9% nhóm biển 1 dòng bị cắt đôi, so với 81,2% ở biển 1 dòng được xử lý đúng (test). Notebook `02_error_analysis_resattn` có bảng riêng cho nhóm này.

@@ -1,25 +1,27 @@
 # ==============================================================================
-# MÔ HÌNH 2 — ResNet + BiLSTM + CTC, PyTorch thuần, train từ đầu (pretrained = False)
+# MÔ HÌNH 2 — ResNet + BiLSTM + Self-attention + CTC, PyTorch thuần, train từ đầu (pretrained = False)
 # SO SÁNH CÔNG BẰNG VỚI MÔ HÌNH 1 (CRNN baseline, ocr/crnn_baseline/)
 #   Giống hệt Mô hình 1 (import chung mã ocr/crnn_baseline/dataset.py, xem src/preprocess.py):
 #     tiền xử lý (cắt ghép biển 2 dòng, 48×192) · tăng cường · lấy mẫu lại ký tự hiếm · 120 epoch
 #   Khác Mô hình 1: kiến trúc (khối residual thay CNN thường) và siêu tham số dò riêng bằng HPO.
-#   Lần 2 (theo notebook 03 chẩn đoán): bỏ CBAM (thành ablation resnet_cbam.yaml), tắt EMA,
-#   khởi tạo LSTM/Linear như Mô hình 1, bỏ zero-init nhánh residual.
+#   Lần 2: theo notebook 03 (chẩn đoán) — tắt EMA, khởi tạo LSTM/Linear như Mô hình 1, bỏ zero-init nhánh residual;
+#   theo notebook 04 (sàng lọc attention, 3 seed) — bỏ CBAM/SE (không khác biệt rõ), thêm 1 lớp self-attention
+#   sau BiLSTM (+4,5 điểm EM, thắng cả 3 seed). Đối chứng: resnet_transformer.yaml (Transformer thay BiLSTM, +4,3).
 # Thống nhất với nhóm: split (lp_ocr_dataset_vi_clean/labels) và 6 KPI đánh giá.
 # ==============================================================================
 experiment:
-  name: resnet_bilstm_scratch
-  description: "ResNet (skip connection) + BiLSTM 2 tầng + CTC, PyTorch thuần, pretrained=False; dữ liệu xử lý giống hệt Mô hình 1"
+  name: resnet_bilstm_sa_scratch
+  description: "ResNet (skip connection) + BiLSTM 2 tầng + 1 lớp self-attention + CTC, PyTorch thuần, pretrained=False; dữ liệu xử lý giống hệt Mô hình 1"
 
 model:
   name: resattn
   pretrained: false
   residual: true
-  attention: none            # none | se | cbam  (CBAM: -2,7 điểm EM ở notebook 03, -4,4 điểm ở lần 1 → ablation)
+  attention: none            # none | se | cbam  (notebook 04: SE +1,4 / CBAM -1,3 điểm EM, không rõ, CBAM chậm 30% → bỏ)
   sequence: bilstm           # bilstm | bigru | transformer
   hidden: 256
   seq_layers: 2
+  seq_self_attn: 1           # số lớp self-attention (4 đầu, residual + LayerNorm) sau BiLSTM — notebook 04: 67,29 ± 0,94 so với 62,78 ± 1,88
   widths: [64, 128, 256, 256]
   depths: [1, 2, 2, 2]
   stem: 32

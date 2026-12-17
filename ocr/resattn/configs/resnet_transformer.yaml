@@ -1,0 +1,13 @@
+# Đối chứng (ablation): như resnet_bilstm_sa.yaml nhưng THAY BiLSTM + self-attention bằng Transformer encoder 4 lớp
+# (thuần self-attention, 7,49M tham số). Notebook 04: 67,07 ± 1,95, ngang config chính nhưng dao động giữa các seed lớn hơn.
+# Chỉ ghi phần khác; mọi thứ còn lại (EMA tắt, khởi tạo, dữ liệu, HPO) lấy từ file gốc.
+extends: resnet_bilstm_sa.yaml
+
+experiment:
+  name: resnet_transformer_scratch
+  description: "Ablation: ResNet (skip connection) + Transformer encoder 4 lớp + CTC, dữ liệu xử lý giống hệt Mô hình 1"
+
+model:
+  sequence: transformer
+  seq_layers: 4
+  seq_self_attn: 0
