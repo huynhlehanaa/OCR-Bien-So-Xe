@@ -1,10 +1,10 @@
-# Mô hình 2: ResNet + CBAM + BiLSTM + CTC (OCR biển số)
+# Mô hình 2: ResNet + BiLSTM + CTC (OCR biển số)
 
 Mô hình OCR **viết từ đầu bằng PyTorch thuần** (`pretrained = False`), huấn luyện trên `lp_ocr_dataset_vi_clean/`.
 
 - **Thống nhất với nhóm:** cách chia dữ liệu (`lp_ocr_dataset_vi_clean/labels/train_sub|val_sub|test.txt`) và **6 KPI đánh giá** (`src/metrics.py`).
 - **Giống hệt Mô hình 1 (để so sánh công bằng):** tiền xử lý, tăng cường, lấy mẫu ký tự hiếm, 120 epoch (dùng chung mã `ocr/crnn_baseline/dataset.py`).
-- **Thiết kế riêng của Mô hình 2:** kiến trúc, lịch huấn luyện (EMA, warmup/cosine theo bước), dò siêu tham số (`configs/`).
+- **Thiết kế riêng của Mô hình 2:** kiến trúc (khối residual), lịch lr theo bước (warmup + cosine), dò siêu tham số (`configs/`).
 
 | Notebook | Nội dung |
 |---|---|
@@ -19,8 +19,8 @@ ocr/resattn/
 ├── 02_error_analysis_resattn.ipynb   # phân tích lỗi trên val_sub (hoặc test sau lần chấm cuối)
 ├── 03_diagnose_resattn.ipynb         # chẩn đoán học chậm: EMA / khởi tạo / CRNN đối chứng (chỉ train_sub, val_sub)
 ├── configs/
-│   ├── resattn_cbam.yaml        # config đầy đủ: dữ liệu, đầu vào, tăng cường, kiến trúc, huấn luyện, HPO, đánh giá
-│   └── resnet_noattn.yaml       # ablation: `extends: resattn_cbam.yaml`, bỏ CBAM (model.attention = none)
+│   ├── resnet_bilstm.yaml       # config chính, đầy đủ: dữ liệu, đầu vào, tăng cường, kiến trúc, huấn luyện, HPO, đánh giá
+│   └── resnet_cbam.yaml         # ablation: `extends: resnet_bilstm.yaml`, thêm CBAM (model.attention = cbam)
 ├── annotations/             # nhãn bổ sung KHÔNG có trong dataset
 │   ├── test_lines.csv       # số dòng (1/2) gán tay cho 1.302 ảnh test → phân tích lỗi trên test
 │   └── val_sub_lines.csv    # số dòng (1/2) gán tay cho 746 ảnh val_sub → phân tích lỗi khi phát triển
@@ -60,14 +60,14 @@ Mỗi lần huấn luyện đều chạy `verify_split()`: train_sub ∪ val_sub
 
 Đã kiểm tra: tensor đầu vào của 746 ảnh val_sub, ảnh tăng cường (cùng bộ sinh ngẫu nhiên) và trọng số lấy mẫu **trùng khớp tuyệt đối** với Mô hình 1.
 
-Vẫn khác Mô hình 1 ngoài kiến trúc: EMA, lr đổi theo từng bước (warmup + cosine), HPO 30 lần thử (Mô hình 1: lưới 6 cấu hình), 3 seed (Mô hình 1: 1 seed), latency tính cả giải mã CTC.
+Vẫn khác Mô hình 1 ngoài kiến trúc: lr đổi theo từng bước (warmup + cosine; Mô hình 1 đổi theo epoch), HPO 30 lần thử (Mô hình 1: lưới 6 cấu hình), 3 seed (Mô hình 1: 1 seed), latency tính cả giải mã CTC. Từ lần 2, Mô hình 2 không dùng EMA và khởi tạo LSTM/Linear giống Mô hình 1.
 
 ## Kiến trúc
 ```
-ảnh 3×48×192 (biển 2 dòng đã cắt ghép) ─► ResNet + CBAM: 48×192 → 256 × 1 hàng × 48   (backbone)
+ảnh 3×48×192 (biển 2 dòng đã cắt ghép) ─► ResNet (7 khối residual): 48×192 → 256 × 1 hàng × 48   (backbone)
                                        ─► chuỗi T = 48 ─► BiLSTM 2 tầng ─► CTC (37 lớp)
 ```
-Tổng 8,00M tham số (Mô hình 1: 8,46M).
+Tổng 7,96M tham số (bản CBAM: 8,00M; Mô hình 1: 8,46M). Khởi tạo: conv kaiming, LSTM/Linear xavier + orthogonal (như Mô hình 1), không zero-init nhánh residual.
 
 ```python
 forward(x: Tensor[B, 3, 48, 192]) -> logits: Tensor[T=48, B, 37]      # chưa softmax, lớp 0 = blank
@@ -96,6 +96,32 @@ Khi chạy trên máy Windows: nếu DataLoader báo `libiomp5md.dll already ini
 
 ## Nhật ký thí nghiệm
 
-Chưa có kết quả.
+### Lần 1: ResNet + CBAM, EMA bật (commit 28731c3)
+Kết quả val_sub, 3 seed (test chưa chấm). Mô hình 1 (1 seed): Strict EM 68,36 · CER 8,17 · 1-NED 91,72 · 2-Line EM 64,10.
+
+| Config | Strict EM | CER | 1-NED | 2-Line EM |
+|---|---|---|---|---|
+| ResNet + CBAM | 56,34 ± 1,12 | 12,34 ± 0,49 | 87,54 ± 0,44 | 53,24 ± 0,43 |
+| ResNet, không attention | 60,72 ± 0,22 | 11,24 ± 0,14 | 88,62 ± 0,13 | 56,28 ± 0,17 |
+
+Mô hình 2 đứng ở EM = 0 tới epoch 15–20, trong khi Mô hình 1 thoát ở epoch 6. Mọi lần thử HPO với batch 64 đều gần 0%. HPO 50 epoch/lần thử vì vậy bị lệch.
+
+### Chẩn đoán: notebook 03 (commit 8ce9fa3)
+Cùng siêu tham số Mô hình 1, 1 seed, 40 epoch, val_sub:
+
+| Biến thể | Thoát đứng yên (epoch) | EM @20 | EM tốt nhất |
+|---|---|---|---|
+| CRNN Mô hình 1 trong vòng huấn luyện Mô hình 2 (đối chứng) | 7 | 60,2 | 65,9 |
+| ResNet như lần 1 (EMA, khởi tạo LSTM mặc định, zero-init) | 37 | 0 | 23,3 |
+| … tắt EMA | 20 | 17,2 | 45,2 |
+| … tắt EMA + khởi tạo LSTM như Mô hình 1 | 12 | 43,8 | 57,2 |
+| … tắt EMA + bỏ zero-init | 12 | 46,0 | 61,1 |
+| … tắt EMA + cả hai (= lần 2) | 8 | 55,4 | 63,5 |
+| … như trên + CBAM | 11 | 49,5 | 60,9 |
+
+Vòng huấn luyện không lỗi (đối chứng tái tạo được Mô hình 1). Nguyên nhân học chậm là EMA (số đo val trễ ~17 epoch) và khởi tạo. CBAM vẫn kém 2,7 điểm sau khi sửa.
+
+### Lần 2: ResNet + BiLSTM, không EMA, khởi tạo như Mô hình 1
+Config `resnet_bilstm.yaml` (ablation `resnet_cbam.yaml`). Chưa có kết quả.
 
 **Ghi chú về pipeline dùng chung (đúng cho cả hai mô hình):** so với số dòng gán tay, ngưỡng tỉ lệ khung 2.2 **cắt đôi 141 biển 1 dòng** trên test (78 trên val_sub) và chỉ bỏ sót 1 biển 2 dòng. Mô hình 1 đọc đúng 19,9% nhóm biển 1 dòng bị cắt đôi, so với 81,2% ở biển 1 dòng được xử lý đúng (test). Notebook `02_error_analysis_resattn` có bảng riêng cho nhóm này.

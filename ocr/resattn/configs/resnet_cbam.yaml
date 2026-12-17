@@ -1,0 +1,10 @@
+# Thí nghiệm tách thành phần (ablation): như resnet_bilstm.yaml nhưng THÊM CBAM attention vào mỗi khối residual
+# → đo riêng đóng góp của CBAM. Chỉ ghi phần khác; mọi thứ còn lại (kể cả EMA tắt, khởi tạo) lấy từ file gốc.
+extends: resnet_bilstm.yaml
+
+experiment:
+  name: resnet_cbam_bilstm_scratch
+  description: "Ablation: ResNet (skip connection) + CBAM attention + BiLSTM 2 tầng + CTC, dữ liệu xử lý giống hệt Mô hình 1"
+
+model:
+  attention: cbam

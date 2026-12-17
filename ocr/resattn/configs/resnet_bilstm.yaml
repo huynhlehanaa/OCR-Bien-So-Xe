@@ -1,20 +1,22 @@
 # ==============================================================================
-# MÔ HÌNH 2 — ResNet + CBAM + BiLSTM + CTC, PyTorch thuần, train từ đầu (pretrained = False)
+# MÔ HÌNH 2 — ResNet + BiLSTM + CTC, PyTorch thuần, train từ đầu (pretrained = False)
 # SO SÁNH CÔNG BẰNG VỚI MÔ HÌNH 1 (CRNN baseline, ocr/crnn_baseline/)
 #   Giống hệt Mô hình 1 (import chung mã ocr/crnn_baseline/dataset.py, xem src/preprocess.py):
 #     tiền xử lý (cắt ghép biển 2 dòng, 48×192) · tăng cường · lấy mẫu lại ký tự hiếm · 120 epoch
-#   Khác Mô hình 1: kiến trúc (ResNet + CBAM thay CNN thường) và siêu tham số dò riêng bằng HPO.
+#   Khác Mô hình 1: kiến trúc (khối residual thay CNN thường) và siêu tham số dò riêng bằng HPO.
+#   Lần 2 (theo notebook 03 chẩn đoán): bỏ CBAM (thành ablation resnet_cbam.yaml), tắt EMA,
+#   khởi tạo LSTM/Linear như Mô hình 1, bỏ zero-init nhánh residual.
 # Thống nhất với nhóm: split (lp_ocr_dataset_vi_clean/labels) và 6 KPI đánh giá.
 # ==============================================================================
 experiment:
-  name: resattn_cbam_bilstm_scratch
-  description: "ResNet (skip connection) + CBAM attention + BiLSTM 2 tầng + CTC, PyTorch thuần, pretrained=False; dữ liệu xử lý giống hệt Mô hình 1"
+  name: resnet_bilstm_scratch
+  description: "ResNet (skip connection) + BiLSTM 2 tầng + CTC, PyTorch thuần, pretrained=False; dữ liệu xử lý giống hệt Mô hình 1"
 
 model:
   name: resattn
   pretrained: false
   residual: true
-  attention: cbam            # none | se | cbam
+  attention: none            # none | se | cbam  (CBAM: -2,7 điểm EM ở notebook 03, -4,4 điểm ở lần 1 → ablation)
   sequence: bilstm           # bilstm | bigru | transformer
   hidden: 256
   seq_layers: 2
@@ -22,6 +24,8 @@ model:
   depths: [1, 2, 2, 2]
   stem: 32
   dropout: 0.1
+  seq_init: xavier_orthogonal  # LSTM/Linear khởi tạo như Mô hình 1 (mặc định PyTorch: thoát giai đoạn đứng yên chậm hơn 8 epoch)
+  zero_init_residual: false    # zero-init BN cuối nhánh residual làm chậm khởi động 8 epoch (notebook 03)
 
 # 1. Dữ liệu & cách chia — THEO NHÓM, nằm sẵn trong dataset (lp_ocr_dataset_vi_clean/labels/)
 #    train gốc (4,966) ──StratifiedGroupKFold──► train_sub.txt (4,220) : huấn luyện
@@ -63,9 +67,9 @@ training:
   lr_min_ratio: 0.01                # cosine về lr × 0.01
   grad_clip_norm: 5.0
   amp: true
-  ema: true
-  ema_decay: 0.999
-  ema_warmup_ratio: 0.05            # khởi động EMA = 5% tổng số bước
+  ema: false                        # như Mô hình 1. EMA làm số đo val trễ ~17 epoch ở ResNet (notebook 03) → lệch HPO & best.pt
+  ema_decay: 0.999                  # (chỉ dùng khi ema: true)
+  ema_warmup_ratio: 0.05
   rare_sampler: true                # lấy mẫu lại ảnh có ký tự hiếm — GIỐNG HỆT MÔ HÌNH 1 (build_rare_char_sampler)
   rare_sampler_max_weight: 4.0      # trọng số = (trung vị tần suất ký tự / tần suất ký tự hiếm nhất)^0.35, chặn ở 4
   workers: 4
