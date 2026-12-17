@@ -14,7 +14,7 @@ from importlib import import_module
 
 REGISTRY = {
     "resattn": "resattn",    # ResNet + SE/CBAM + BiLSTM/BiGRU/Transformer + CTC
-    "crnn_m1": "crnn_m1",    # đối chứng: CRNN của Mô hình 1 trong vòng huấn luyện Mô hình 2 (chỉ notebook 03)
+    "crnn_m1": "crnn_m1",    # tham chiếu: CRNN của Mô hình 1 trong vòng huấn luyện Mô hình 2 (chỉ notebook 01)
 }
 
 

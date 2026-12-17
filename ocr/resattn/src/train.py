@@ -1,4 +1,4 @@
-"""Vòng huấn luyện Mô hình 2 (CTC): AdamW + warmup/cosine, AMP, EMA (tuỳ chọn, mặc định tắt từ lần 2), chọn best.pt theo val_sub.
+"""Vòng huấn luyện Mô hình 2 (CTC): AdamW + warmup/cosine, AMP, EMA (tuỳ chọn, mặc định tắt), chọn best.pt theo val_sub.
 
 train_sub: huấn luyện · val_sub: chọn best.pt · test (= val gốc, đóng băng): chỉ chấm bằng evaluate_checkpoint() 1 lần cuối."""
 import copy

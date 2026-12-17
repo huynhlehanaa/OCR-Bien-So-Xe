@@ -4,9 +4,9 @@
 #   Giống hệt Mô hình 1 (import chung mã ocr/crnn_baseline/dataset.py, xem src/preprocess.py):
 #     tiền xử lý (cắt ghép biển 2 dòng, 48×192) · tăng cường · lấy mẫu lại ký tự hiếm · 120 epoch
 #   Khác Mô hình 1: kiến trúc (khối residual thay CNN thường) và siêu tham số dò riêng bằng HPO.
-#   Lần 2: theo notebook 03 (chẩn đoán) — tắt EMA, khởi tạo LSTM/Linear như Mô hình 1, bỏ zero-init nhánh residual;
-#   theo notebook 04 (sàng lọc attention, 3 seed) — bỏ CBAM/SE (không khác biệt rõ), thêm 1 lớp self-attention
-#   sau BiLSTM (+4,5 điểm EM, thắng cả 3 seed). Đối chứng: resnet_transformer.yaml (Transformer thay BiLSTM, +4,3).
+#   Cấu hình nền chọn ở notebook 01 (khảo sát cấu hình): không EMA, khởi tạo LSTM/Linear như Mô hình 1,
+#   không zero-init nhánh residual. Attention chọn ở notebook 02 (khảo sát attention): 1 lớp self-attention sau BiLSTM.
+#   Mô hình thứ hai được huấn luyện cùng ở notebook 03: resnet_transformer.yaml (Transformer encoder thay BiLSTM).
 # Thống nhất với nhóm: split (lp_ocr_dataset_vi_clean/labels) và 6 KPI đánh giá.
 # ==============================================================================
 experiment:
@@ -17,17 +17,17 @@ model:
   name: resattn
   pretrained: false
   residual: true
-  attention: none            # none | se | cbam  (notebook 04: SE +1,4 / CBAM -1,3 điểm EM, không rõ, CBAM chậm 30% → bỏ)
+  attention: none            # none | se | cbam  (attention trong khối residual, khảo sát ở notebook 02)
   sequence: bilstm           # bilstm | bigru | transformer
   hidden: 256
   seq_layers: 2
-  seq_self_attn: 1           # số lớp self-attention (4 đầu, residual + LayerNorm) sau BiLSTM — notebook 04: 67,29 ± 0,94 so với 62,78 ± 1,88
+  seq_self_attn: 1           # số lớp self-attention (4 đầu, residual + LayerNorm) sau BiLSTM (notebook 02)
   widths: [64, 128, 256, 256]
   depths: [1, 2, 2, 2]
   stem: 32
   dropout: 0.1
-  seq_init: xavier_orthogonal  # LSTM/Linear khởi tạo như Mô hình 1 (mặc định PyTorch: thoát giai đoạn đứng yên chậm hơn 8 epoch)
-  zero_init_residual: false    # zero-init BN cuối nhánh residual làm chậm khởi động 8 epoch (notebook 03)
+  seq_init: xavier_orthogonal  # LSTM/Linear khởi tạo như Mô hình 1, thay cho mặc định PyTorch (notebook 01)
+  zero_init_residual: false    # không zero-init BN cuối nhánh residual (notebook 01)
 
 # 1. Dữ liệu & cách chia — THEO NHÓM, nằm sẵn trong dataset (lp_ocr_dataset_vi_clean/labels/)
 #    train gốc (4,966) ──StratifiedGroupKFold──► train_sub.txt (4,220) : huấn luyện
@@ -69,7 +69,7 @@ training:
   lr_min_ratio: 0.01                # cosine về lr × 0.01
   grad_clip_norm: 5.0
   amp: true
-  ema: false                        # như Mô hình 1. EMA làm số đo val trễ ~17 epoch ở ResNet (notebook 03) → lệch HPO & best.pt
+  ema: false                        # như Mô hình 1; EMA được khảo sát ở notebook 01
   ema_decay: 0.999                  # (chỉ dùng khi ema: true)
   ema_warmup_ratio: 0.05
   rare_sampler: true                # lấy mẫu lại ảnh có ký tự hiếm — GIỐNG HỆT MÔ HÌNH 1 (build_rare_char_sampler)

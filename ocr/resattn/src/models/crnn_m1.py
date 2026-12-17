@@ -1,7 +1,7 @@
-"""ĐỐI CHỨNG: kiến trúc Mô hình 1 (CustomCRNN, ocr/crnn_baseline/model.py) chạy trong vòng huấn luyện của Mô hình 2.
+"""THAM CHIẾU: kiến trúc Mô hình 1 (CustomCRNN, ocr/crnn_baseline/model.py) chạy trong vòng huấn luyện của Mô hình 2.
 
-Chỉ dùng cho notebook 03 (chẩn đoán): nếu CRNN học nhanh trong vòng huấn luyện này như ở Mô hình 1 thì vòng huấn luyện
-không có lỗi và nguyên nhân học chậm nằm ở kiến trúc / khởi tạo của Mô hình 2; ngược lại thì lỗi ở vòng huấn luyện.
+Chỉ dùng cho notebook 01 (khảo sát cấu hình): đặt CRNN cạnh các biến thể ResNet trong cùng vòng huấn luyện, cùng dữ liệu,
+cùng siêu tham số, để so sánh kiến trúc trong điều kiện như nhau.
 Import thẳng mã Mô hình 1, không sao chép; chỉ đổi thứ tự trục đầu ra (B×T×K → T×B×K) cho khớp giao diện build_model.
 """
 import torch.nn as nn

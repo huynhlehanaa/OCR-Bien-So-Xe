@@ -13,7 +13,7 @@ Mỗi block: Conv3×3 BN ReLU Conv3×3 BN → [Attention SE | CBAM] → (+ skip 
 
 Các công tắc trong config dùng cho thí nghiệm tách thành phần (ablation):
     residual: true/false   attention: none/se/cbam   sequence: bilstm/bigru/transformer   seq_self_attn: 0/1/…
-Công tắc khởi tạo (notebook 03 chẩn đoán học chậm; mặc định = hành vi gốc):
+Công tắc khởi tạo (khảo sát ở notebook 01; config chính dùng xavier_orthogonal, không zero-init):
     zero_init_residual: true/false   seq_init: pytorch/xavier_orthogonal
 """
 import torch
