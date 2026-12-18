@@ -13,6 +13,7 @@ Thứ tự notebook: **01–02 khảo sát để chọn mô hình** → **03 hu�
 | `01_survey_models_resattn.ipynb` | khảo sát cấu hình ResNet + BiLSTM dự tính ban đầu (EMA, khởi tạo LSTM, zero-init nhánh residual) cạnh CRNN của Mô hình 1; 6 biến thể × 3 seed × 40 epoch (~1 giờ 15 phút T4) |
 | `02_survey_attention_resattn.ipynb` | khảo sát attention trên cấu hình nền của 01: SE, CBAM, Transformer encoder, BiLSTM + self-attention; 5 biến thể × 3 seed × 40 epoch (~1 giờ 15 phút T4) → chọn 2 mô hình |
 | `03_train_resattn.ipynb` | với từng mô hình trong 2 mô hình: A · dò siêu tham số → B · huấn luyện cuối 3 seed; chọn mô hình chính theo val_sub → C · chấm test 1 lần cuối (~8–9 giờ T4) |
+| `03_train_resattn_bilstm_sa.ipynb`, `03_train_resattn_transformer.ipynb` | kết quả chạy notebook 03 trên Kaggle, 2 phiên song song (mỗi phiên 1 config) |
 | `04_error_analysis_resattn.ipynb` | phân tích lỗi cả 2 mô hình: theo số dòng, loại biển, độ phân giải, dạng & vị trí lỗi, ma trận nhầm lẫn, ảnh nghi nhãn sai |
 
 ## Cấu trúc
@@ -21,6 +22,8 @@ ocr/resattn/
 ├── 01_survey_models_resattn.ipynb    # khảo sát cấu hình: EMA / khởi tạo / zero-init, CRNN tham chiếu (chỉ train_sub, val_sub)
 ├── 02_survey_attention_resattn.ipynb # khảo sát attention: SE / CBAM / Transformer / self-attention (chỉ train_sub, val_sub)
 ├── 03_train_resattn.ipynb            # 2 mô hình: A · HPO → B · huấn luyện cuối 3 seed → C · chấm test (Kaggle T4)
+├── 03_train_resattn_bilstm_sa.ipynb    # kết quả 03 · phiên L (resnet_bilstm_sa.yaml)
+├── 03_train_resattn_transformer.ipynb  # kết quả 03 · phiên T (resnet_transformer.yaml)
 ├── 04_error_analysis_resattn.ipynb   # phân tích lỗi trên val_sub (hoặc test sau lần chấm cuối)
 ├── configs/
 │   ├── resnet_bilstm_sa.yaml    # mô hình 1/2, config đầy đủ: dữ liệu, đầu vào, tăng cường, kiến trúc, huấn luyện, HPO, đánh giá
@@ -168,7 +171,43 @@ Nhận xét:
 **Chọn L và T** để huấn luyện đầy đủ ở notebook 03: `configs/resnet_bilstm_sa.yaml` (L) và `configs/resnet_transformer.yaml` (T).
 
 ### 03 · Huấn luyện 2 mô hình
-Chưa có kết quả. Mô hình 1 (1 seed): val_sub Strict EM 68,36 · CER 8,17 · 1-NED 91,72; test Strict EM 70,05.
+Commit `f1d022c`, Tesla T4, chạy 2 phiên song song (mỗi phiên 1 config): [`03_train_resattn_bilstm_sa.ipynb`](03_train_resattn_bilstm_sa.ipynb) (L) và [`03_train_resattn_transformer.ipynb`](03_train_resattn_transformer.ipynb) (T). Mỗi phiên tự ghi "mô hình chính" cho config của mình; ghép hai phiên theo luật của notebook (Strict EM trung bình cao nhất trên val_sub) thì **mô hình chính là L**. Việc chọn chỉ dựa trên val_sub, trước khi xem test.
+
+**A · Dò siêu tham số** (Optuna TPE, 30 lần thử × 50 epoch, seed 42, chấm trên val_sub):
+
+| | L · ResNet + BiLSTM + self-attention | T · ResNet + Transformer 4 lớp |
+|---|---|---|
+| Thời gian · hoàn tất / cắt sớm | 3,06 giờ · 9 / 21 | 3,32 giờ · 15 / 15 |
+| Lần thử tốt nhất · Strict EM val_sub | #26 · 70,64 | #17 · 70,91 |
+| lr · weight decay | 1,17e-3 · 8,3e-5 | 8,7e-4 · 7,1e-4 |
+| batch · warmup · dropout | 16 · 5 · 0,19 | 16 · 8 · 0,30 |
+
+Cả hai chọn batch 16 (Mô hình 1 dùng 64). T chọn dropout và weight decay lớn hơn, khớp nhận xét ở notebook 02 là T cần điều chuẩn mạnh hơn.
+
+**B · Huấn luyện cuối** (3 seed × 120 epoch với bộ siêu tham số tốt nhất, chấm trên val_sub):
+
+| | Tham số (M) | Strict EM | No-Space EM | CER | 1-NED | Strict EM từng seed (42 / 123 / 2026) |
+|---|---|---|---|---|---|---|
+| **L** ◀ mô hình chính | 9,01 | **72,48 ± 0,41** | 72,48 ± 0,41 | **7,15 ± 0,10** | **92,73 ± 0,10** | 73,06 / 72,12 / 72,25 |
+| T | 7,49 | 71,49 ± 0,28 | 71,49 ± 0,28 | 7,60 ± 0,26 | 92,46 ± 0,27 | 71,85 / 71,45 / 71,18 |
+| Mô hình 1 · CRNN (1 seed) | 8,46 | 68,36 | 68,36 | 8,17 | 91,72 | |
+
+L so với T theo từng seed: +1,2 / +0,7 / +1,1 (trung bình +1,0; thắng 3/3 nhưng chưa đủ ngưỡng 2 điểm). Đường học ổn định, gần như đi ngang từ khoảng epoch 90–100, epoch tốt nhất trong khoảng 97–118; không thấy quá khớp.
+
+**C · Chấm test** (1.302 ảnh, 6 KPI của nhóm, trung bình 3 seed):
+
+| | Strict EM | No-Space EM | CER | 1-NED | 2-Line EM | Params (M) | Latency (ms) |
+|---|---|---|---|---|---|---|---|
+| **L** ◀ mô hình chính | **71,79 ± 0,40** | **71,79 ± 0,40** | **6,66 ± 0,25** | **93,19 ± 0,26** | 67,76 ± 0,52 | 9,009 | 5,54 ± 0,17 ¹ |
+| T | 71,38 ± 0,58 | 71,43 ± 0,55 | 7,04 ± 0,24 | 92,87 ± 0,24 | **67,83 ± 0,64** | **7,492** | 4,68 ± 0,02 ¹ |
+| Mô hình 1 · CRNN (1 seed) | 70,05 | 70,05 | 7,26 | 92,55 | 66,33 | 8,463 | 3,21 ² |
+
+¹ forward + giải mã CTC greedy, batch 1, T4. ² không gồm giải mã CTC, nên cột Latency **chưa so sánh trực tiếp được** với Mô hình 2.
+
+Nhận xét:
+- **So với Mô hình 1 trên test:** L hơn ở mọi chỉ số độ chính xác (Strict EM +1,7 ≈ thêm 23 biển đúng, CER −0,6, 1-NED +0,6, 2-Line EM +1,4); T hơn Strict EM +1,3, 2-Line EM +1,5 với ít hơn khoảng 1M tham số. Mô hình 1 chỉ có 1 seed nên chưa biết độ dao động của nó.
+- **Mức hơn trên test nhỏ hơn trên val_sub** (+1,7 so với +4,1): Mô hình 2 dò siêu tham số và chọn epoch tốt nhất trên val_sub nên số val_sub hơi lạc quan (L giảm 0,7 điểm từ val_sub sang test, Mô hình 1 tăng 1,7). Số dùng để báo cáo là số trên test.
+- **L và T trên test gần ngang nhau:** chênh Strict EM 0,4 điểm, trong mức nhiễu; L tốt hơn rõ hơn ở CER. T nhẹ hơn L 17% và nhanh hơn L; là phương án nên cân nhắc nếu ưu tiên kích thước và tốc độ.
 
 ### 04 · Phân tích lỗi
 Chưa có kết quả.
