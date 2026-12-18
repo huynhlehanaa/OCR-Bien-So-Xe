@@ -6,14 +6,14 @@ Mô hình OCR **viết từ đầu bằng PyTorch thuần** (`pretrained = False
 - **Giống hệt Mô hình 1 (để so sánh công bằng):** tiền xử lý, tăng cường, lấy mẫu ký tự hiếm, 120 epoch (dùng chung mã `ocr/crnn_baseline/dataset.py`).
 - **Thiết kế riêng của Mô hình 2:** kiến trúc (khối residual + attention, chọn qua 2 notebook khảo sát), lịch lr theo bước (warmup + cosine), dò siêu tham số riêng (`configs/resnet_bilstm_sa.yaml`).
 
-Thứ tự notebook: **01–02 khảo sát để chọn mô hình** → **03 huấn luyện mô hình được chọn (L)** → **04 phân tích lỗi** → **so sánh với Mô hình 1** (`ocr/05_compare_models.ipynb`). Chạy lần lượt; mỗi notebook dùng kết quả của notebook trước.
+Thứ tự notebook: **01–02 khảo sát để chọn mô hình** → **03 huấn luyện mô hình được chọn (L)** → **so sánh với Mô hình 1** (`ocr/05_compare_models.ipynb`). Chạy lần lượt; mỗi notebook dùng kết quả của notebook trước.
 
 | Notebook | Nội dung |
 |---|---|
 | `01_survey_models_resattn.ipynb` | khảo sát cấu hình ResNet + BiLSTM dự tính ban đầu (EMA, khởi tạo LSTM, zero-init nhánh residual) cạnh CRNN của Mô hình 1; 6 biến thể × 3 seed × 40 epoch (~1 giờ 15 phút T4) |
 | `02_survey_attention_resattn.ipynb` | khảo sát attention trên cấu hình nền của 01: SE, CBAM, Transformer encoder, BiLSTM + self-attention; 5 biến thể × 3 seed × 40 epoch (~1 giờ 15 phút T4) → chọn 1 mô hình (L) |
 | `03_train_resattn.ipynb` | huấn luyện mô hình L: A · dò siêu tham số → B · huấn luyện cuối 3 seed → C · chấm test 1 lần cuối (~4–4,5 giờ T4) |
-| `04_error_analysis_resattn.ipynb` | phân tích lỗi mô hình L: theo số dòng, loại biển, độ phân giải, dạng & vị trí lỗi, ma trận nhầm lẫn, ảnh nghi nhãn sai |
+| `ocr/05_compare_models.ipynb` | so sánh với Mô hình 1 trên test: 6 KPI, tốc độ đo cùng một cách, kiểm định thống kê, theo nhóm ảnh, dạng lỗi |
 
 ## Cấu trúc
 ```text
@@ -21,12 +21,11 @@ ocr/resattn/
 ├── 01_survey_models_resattn.ipynb    # khảo sát cấu hình: EMA / khởi tạo / zero-init, CRNN tham chiếu (chỉ train_sub, val_sub)
 ├── 02_survey_attention_resattn.ipynb # khảo sát attention: SE / CBAM / Transformer / self-attention (chỉ train_sub, val_sub)
 ├── 03_train_resattn.ipynb            # mô hình L: A · HPO → B · huấn luyện cuối 3 seed → C · chấm test (Kaggle T4)
-├── 04_error_analysis_resattn.ipynb   # phân tích lỗi trên val_sub (hoặc test sau lần chấm cuối)
 ├── configs/
 │   └── resnet_bilstm_sa.yaml    # config đầy đủ của mô hình L: dữ liệu, đầu vào, tăng cường, kiến trúc, huấn luyện, HPO, đánh giá
 ├── annotations/             # nhãn bổ sung KHÔNG có trong dataset
-│   ├── test_lines.csv       # số dòng (1/2) gán tay cho 1.302 ảnh test → phân tích lỗi trên test
-│   └── val_sub_lines.csv    # số dòng (1/2) gán tay cho 746 ảnh val_sub → phân tích lỗi khi phát triển
+│   ├── test_lines.csv       # số dòng (1/2) gán tay cho 1.302 ảnh test → xem riêng biển bị cắt sai ở notebook so sánh
+│   └── val_sub_lines.csv    # số dòng (1/2) gán tay cho 746 ảnh val_sub
 ├── src/
 │   ├── utils.py             # tìm dataset, đọc config, đọc & kiểm tra split của nhóm, seed
 │   ├── charset.py           # 36 ký tự + CTC blank, giải mã greedy
@@ -95,14 +94,14 @@ Không gian tìm kiếm (`hpo.space`): `lr`, `weight_decay`, `batch_size`, `warm
 ## 6 KPI (theo thống nhất của nhóm; chấm trên test, mean ± std qua 3 seed)
 **Strict EM (%) · No-Space EM (%) · CER (%) · 1-NED (%) · 2-Line EM (%) · Params (M) / Latency (ms)**
 
-Định nghĩa chi tiết ở đầu `src/metrics.py`. 2-Line EM xác định biển 2 dòng **theo tỉ lệ khung w/h < 2.2**, lấy trực tiếp từ mã Mô hình 1 (`load_split_dataframe`), nên KPI này so được trực tiếp với Mô hình 1. Tỉ lệ khung xếp sai số dòng ở 10,9% ảnh test so với nhãn gán tay (`annotations/`); sai lệch này như nhau cho cả hai mô hình. Nhãn gán tay chỉ dùng trong notebook phân tích lỗi để xem riêng các biển bị cắt sai.
+Định nghĩa chi tiết ở đầu `src/metrics.py`. 2-Line EM xác định biển 2 dòng **theo tỉ lệ khung w/h < 2.2**, lấy trực tiếp từ mã Mô hình 1 (`load_split_dataframe`), nên KPI này so được trực tiếp với Mô hình 1. Tỉ lệ khung xếp sai số dòng ở 10,9% ảnh test so với nhãn gán tay (`annotations/`); sai lệch này như nhau cho cả hai mô hình. Nhãn gán tay chỉ dùng trong notebook so sánh (`ocr/05_compare_models.ipynb`) để xem riêng các biển bị cắt sai.
 
 ## Chạy trên Kaggle (`GPU T4`)
 Mọi notebook tự `git clone` repo (đã gồm dataset, split của nhóm và mã Mô hình 1 dùng chung cho tiền xử lý).
 1. Khảo sát: Import `ocr/resattn/01_survey_models_resattn.ipynb` → **GPU T4**, **Internet On** → **Save & Run All**. Xong thì làm tương tự với `02_survey_attention_resattn.ipynb`.
 2. Huấn luyện: Import `ocr/resattn/03_train_resattn.ipynb` → **GPU T4**, **Internet On** → **Save & Run All** (~4–4,5 giờ).
-3. Phân tích lỗi: Import `ocr/resattn/04_error_analysis_resattn.ipynb` → **Add Input → Notebook Output** của lần chạy 03 → Save & Run All (không cần GPU, không cần tải checkpoint về máy).
-4. Chấm test lần cuối: Add Input → Notebook Output của lần chạy trước, đặt `RUN_FINAL_TEST = True` → notebook bỏ qua HPO/seed đã xong, chỉ chấm test.
+3. Chấm test lần cuối: Add Input → Notebook Output của lần chạy trước, đặt `RUN_FINAL_TEST = True` → notebook bỏ qua HPO/seed đã xong, chỉ chấm test.
+4. So sánh với Mô hình 1: Import `ocr/05_compare_models.ipynb` → **GPU T4**, **Internet On** → **Add Input → Notebook Output** của lần chạy 03 → Save & Run All.
 
 Khi chạy trên máy Windows: nếu DataLoader báo `libiomp5md.dll already initialized` (NumPy của Anaconda trộn PyTorch cài bằng pip), đặt `workers = 0`.
 
@@ -194,11 +193,6 @@ Nhận xét:
 - **So với Mô hình 1 trên test:** L hơn ở mọi chỉ số độ chính xác (Strict EM +1,7 ≈ thêm 23 biển đúng, CER −0,6, 1-NED +0,6, 2-Line EM +1,4), đổi lại nhiều hơn khoảng 0,5M tham số. Mô hình 1 chỉ có 1 seed nên chưa biết độ dao động của nó.
 - **Mức hơn trên test nhỏ hơn trên val_sub** (+1,7 so với +4,1): Mô hình 2 dò siêu tham số và chọn epoch tốt nhất trên val_sub nên số val_sub hơi lạc quan (L giảm 0,7 điểm từ val_sub sang test, Mô hình 1 tăng 1,7). Số dùng để báo cáo là số trên test.
 
-### 04 · Phân tích lỗi
-Chưa có kết quả.
-
-**Ghi chú về pipeline dùng chung (đúng cho cả hai mô hình):** so với số dòng gán tay, ngưỡng tỉ lệ khung 2.2 **cắt đôi 141 biển 1 dòng** trên test (78 trên val_sub) và chỉ bỏ sót 1 biển 2 dòng. Mô hình 1 đọc đúng 19,9% nhóm biển 1 dòng bị cắt đôi, so với 81,2% ở biển 1 dòng được xử lý đúng (test). Notebook `04_error_analysis_resattn` có bảng riêng cho nhóm này.
-
 ### So sánh với Mô hình 1 (`ocr/05_compare_models.ipynb`)
 Commit `364bcfe`, Tesla T4. Chạy lại **cả hai mô hình trên cùng tập test** (1.302 ảnh, cùng tensor đầu vào). Kết quả chấm lại khớp hoàn toàn với kết quả chính thức: Mô hình 1 có 0/1.302 dự đoán khác `ocr/crnn_baseline/outputs/test_predictions.csv`; Strict EM của 3 seed Mô hình 2 trùng số ở notebook 03.
 
@@ -265,3 +259,4 @@ Nhận xét:
 - **Độ chính xác:** Mô hình 2 tốt hơn ở cả 6 KPI. Mức hơn ở CER chắc chắn (khoảng tin cậy 95% nằm hẳn dưới 0). Mức hơn ở Strict EM có ý nghĩa khi lấy trung bình 3 seed (khoảng tin cậy không chứa 0), nhưng xét riêng từng seed chỉ seed 2026 có p < 0,05. Mô hình 1 chỉ có 1 seed nên chưa tính được dao động do seed huấn luyện của Mô hình 1.
 - **Chi phí:** nhiều hơn 6% tham số; trên GPU chậm hơn 1,47 lần khi chạy từng ảnh (5,0 ms so với 3,4 ms) và thông lượng giảm 14%; trên CPU tốc độ ngang nhau.
 - **Mô hình 2 hơn ở đâu:** ảnh đủ lớn (cao ≥ 30 px: +3,4 đến +3,6 điểm), biển xe máy `mb` (+8,7), `type2` (+3,8); ít bỏ sót ký tự hơn khoảng một nửa và đọc chữ cái hiếm tốt hơn. Ảnh nhỏ (< 30 px) thì hai mô hình ngang nhau, và các cặp chữ số hay nhầm giống nhau: phần lỗi này do độ phân giải ảnh chứ không do kiến trúc.
+- **Hạn chế chung của tiền xử lý (đúng cho cả hai mô hình):** so với số dòng gán tay, ngưỡng tỉ lệ khung 2,2 **cắt đôi 141 biển 1 dòng** trên test và bỏ sót 1 biển 2 dòng. Ở nhóm bị cắt đôi, Mô hình 1 chỉ đọc đúng 19,9% và Mô hình 2 22,7%, so với 81,2% và 84,2% ở biển 1 dòng được xử lý đúng. Nếu nhóm này đạt như biển 1 dòng bình thường thì Strict EM của cả hai mô hình tăng khoảng 6–7 điểm; đây là hướng cải thiện lớn nhất, nhưng cần sửa tiền xử lý và huấn luyện lại cả hai mô hình.
