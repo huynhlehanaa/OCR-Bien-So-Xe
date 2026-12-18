@@ -6,7 +6,6 @@
 #   Khác Mô hình 1: kiến trúc (khối residual thay CNN thường) và siêu tham số dò riêng bằng HPO.
 #   Cấu hình nền chọn ở notebook 01 (khảo sát cấu hình): không EMA, khởi tạo LSTM/Linear như Mô hình 1,
 #   không zero-init nhánh residual. Attention chọn ở notebook 02 (khảo sát attention): 1 lớp self-attention sau BiLSTM.
-#   Mô hình thứ hai được huấn luyện cùng ở notebook 03: resnet_transformer.yaml (Transformer encoder thay BiLSTM).
 # Thống nhất với nhóm: split (lp_ocr_dataset_vi_clean/labels) và 6 KPI đánh giá.
 # ==============================================================================
 experiment:

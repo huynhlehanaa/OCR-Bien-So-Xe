@@ -129,7 +129,7 @@ def _deep_merge(a, b):
 
 def load_config(path):
     """Đọc YAML config. File có `extends: <file khác>` thì lấy file đó làm gốc rồi ghi đè phần khác biệt
-    (dùng cho thí nghiệm tách thành phần, vd resnet_transformer.yaml chỉ đổi đầu chuỗi)."""
+    (dùng cho thí nghiệm tách thành phần, vd một config chỉ đổi đầu chuỗi)."""
     path = Path(path)
     cfg = yaml.safe_load(path.read_text(encoding="utf-8"))
     parent = cfg.pop("extends", None)
