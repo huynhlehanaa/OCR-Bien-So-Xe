@@ -9,7 +9,7 @@ Pipeline gồm 2 bước, mỗi bước dùng một dataset riêng:
 ## Cấu trúc
 ```
 BienSoXe/
-├── ocr/                        bài toán OCR
+├── ocr/                        bài toán OCR (xem ocr/README.md: quy ước chung, so sánh các mô hình)
 │   ├── 01_analyze.ipynb          phân tích các vấn đề của dữ liệu gốc
 │   ├── 02_clean.ipynb            quy trình làm sạch: từng bước có trực quan hoá, cuối cùng ghi lp_ocr_dataset_vi_clean/
 │   ├── 03_eda.ipynb              phân phối dữ liệu, so sánh train ↔ val
